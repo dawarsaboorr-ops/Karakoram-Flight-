@@ -15,3 +15,8 @@ Foley bullet hit metal 02.wav by martian — https://freesound.org/people/martia
 Hit.wav by Abacagi — https://freesound.org/people/Abacagi/sounds/478057/
 Short Explosion by wubitog — https://freesound.org/people/wubitog/sounds/200466/
 Edited, trimmed, resampled and mixed in game.
+
+Additional game audio supplied by the project owner
+Single fire — u_62htdrvg4y, Gun Shot 359196
+Automatic fire — Dragon Studio, Machine Gun SFX 631486
+Trimmed, resampled to mono, and synchronized to in-game rounds.

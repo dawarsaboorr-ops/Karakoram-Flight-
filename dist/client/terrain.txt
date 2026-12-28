@@ -20,3 +20,5 @@ Additional game audio supplied by the project owner
 Single fire — u_62htdrvg4y, Gun Shot 359196
 Automatic fire — Dragon Studio, Machine Gun SFX 631486
 Trimmed, resampled to mono, and synchronized to in-game rounds.
+
+Sound Barrier 63227 by freesound_community — supplied excerpt 0:07–0:09, resampled to mono.

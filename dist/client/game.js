@@ -154,7 +154,7 @@ const path=[[1831,1509,5390],[1832,1485,5390],[1835,1464,5410],[1834,1443,5530],
 let x,y,z,heading,bank,pitch,speed,index,state='ready',free=false,elapsed,keys={},audio,engine,muted=false,flash=0;
 const touch=matchMedia('(pointer:coarse)').matches;
 const overlay=$('sight'),pen=overlay.getContext('2d');
-const clips={},files={},soundNames=['single','burst','shot0','shot1','shot2','metal0','metal1','metal2','metal3','tag','blast','jet'];
+const clips={},files={},soundNames=['sonic','single','burst','shot0','shot1','shot2','metal0','metal1','metal2','metal3','tag','blast','jet'];
 let master,jetLevel,shotTime=0,hitCount=0;
 for(const name of soundNames){
  files[name]=fetch('audio/'+name+'.wav').then(r=>r.arrayBuffer()).catch(()=>null)
@@ -724,6 +724,55 @@ function updateVapor(){
 
 const drift=18, blurFlow={value:new T.Vector3()},weather=[],bits=[];
 let crashTime=0,endDuel='',shake=0,smokeMap,shard;
+// Standard-atmosphere approximation up to the game's 11.5 km ceiling.
+function machNumber(){
+ const kelvin=288.15-.0065*clamp(y,0,11000);
+ return speed/Math.sqrt(1.4*287.05*kelvin)
+}
+let sonicReady=true,sonicStart=-Infinity;
+const halo=[];
+function checkMach(){
+ const mach=machNumber();
+ if(mach<.985)sonicReady=true;
+ if(sonicReady&&mach>=1){
+  sonicReady=false;
+  sonicStart=elapsed;
+  effect('sonic',1.05)
+ }
+}
+function buildHalo(){
+ for(let i=0;i<66;i++){
+  const layer=i<28?0:i<50?1:2;
+  const a=2*pi*i/[28,22,16][layer]+layer*.37;
+  const puff={layer,a,pos:new T.Vector3(),size:0,alpha:0};
+  if(!ren.soft){
+   puff.mesh=new T.Sprite(new T.SpriteMaterial({map:smokeMap,transparent:true,depthWrite:false,fog:false,color:0xf2fbff,rotation:a}));
+   puff.mesh.visible=false;scene.add(puff.mesh)
+  }
+  halo.push(puff)
+ }
+}
+function updateHalo(){
+ const age=elapsed-sonicStart;
+ // The transient in the supplied two-second excerpt lands 494 ms in.
+ const rise=clamp(age/.494,0,1),blast=clamp((age-.494)/.72,0,1);
+ const active=plane.visible&&age>=0&&age<1.214&&(state==='fly'||state==='paused');
+ for(const p of halo){
+  if(p.mesh)p.mesh.visible=active;
+  if(!active){p.alpha=0;continue}
+  const {layer,a,pos}=p;
+  const spread=1-layer*.31;
+  const radius=(.8+4.6*rise*rise+6.8*Math.sqrt(blast))*spread*(1+.035*sin(7*a+age*11));
+  const depth=-3+spread*(3.1+3.2*rise+blast*9)+.32*cos(5*a);
+  pos.set(cos(a)*radius,sin(a)*radius,depth).applyQuaternion(plane.quaternion).add(plane.position);
+  p.size=(1.2+2.55*rise+3*blast)*(.76+.24*spread)*(1+.15*sin(a*13));
+  p.alpha=(.18+.49*rise)*rise*(1-blast)**2*(1-.24*layer);
+  if(p.mesh){
+   p.mesh.position.copy(pos);p.mesh.scale.setScalar(p.size);p.mesh.material.opacity=p.alpha
+  }
+ }
+}
+
 function installWeather(){
  if(!ren.soft){
  ren.shadowMap.enabled=true;ren.shadowMap.type=T.PCFSoftShadowMap;
@@ -744,7 +793,7 @@ function installWeather(){
   g.addColorStop(0,'rgba(255,255,255,.38)');g.addColorStop(1,'rgba(255,255,255,0)');
   ctx.fillStyle=g;ctx.fillRect(0,0,256,256)
  }
- smokeMap=new T.CanvasTexture(canvas);
+ smokeMap=new T.CanvasTexture(canvas);buildHalo();
  for(let i=0;i<36;i++){
   const mist=i%3===0;
   let a=(i%6+rand())*5800,b=(Math.floor(i/6)+rand())*5800;
@@ -852,7 +901,7 @@ function crashView(dt){
  }
 }
 
-function reset(){for(const t of vapor)t.points.length=0;clearDamage();power=accel=burst=spin=0;x=1831*75;z=1525*92.5;y=5390;speed=250;heading=bank=pitch=elapsed=index=flash=0;centerView();$('msg').textContent=''}
+function reset(){sonicReady=true;sonicStart=-Infinity;for(const t of vapor)t.points.length=0;clearDamage();power=accel=burst=spin=0;x=1831*75;z=1525*92.5;y=5390;speed=250;heading=bank=pitch=elapsed=index=flash=0;centerView();$('msg').textContent=''}
 reset();
 function ui(s){
  state=s;$('status').hidden=!(match?.active&&s==='fly');$('online').hidden=s==='paused';$('summary').hidden=true;
@@ -903,6 +952,7 @@ function advance(dt){
  }
  sampleVapor();
  if(y<floorAt(x,z)+5){y=floorAt(x,z)+4;plane.position.set(x,y,z);wreck(plane,new T.Vector3(0,0,-speed).applyQuaternion(plane.quaternion));return}
+ checkMach();
  if(!free){
  let [a,b,h,name]=path[index];
  if(Math.hypot(a-x,b-z,h-y)<275){
@@ -927,7 +977,7 @@ function frame(now){
  }
  $('spd').textContent=Math.round(speed*3.6);$('alt').textContent=Math.round(y).toLocaleString('en-US');
  $('agl').textContent=Math.max(0,Math.round(agl))+' M AGL';
- $('bearing').textContent=String(crs).padStart(3,'0')+'°  HDG';
+ $('bearing').textContent=String(crs).padStart(3,'0')+'°  HDG · M '+machNumber().toFixed(2);
  ring.visible=!free&&index<path.length&&state!=='ready';
  if(match?.active){
  const m=match;
@@ -963,7 +1013,7 @@ function frame(now){
  if(state==='wreck')crashView(fxDt);
  if(state==='crash')crashView(0)
  if(state!=='paused'&&state!=='crash')simulateBits(fxDt);
- updateVapor();air(fxDt);sky.position.copy(cam.position);updateTiles();radar();ren.render(scene,cam);sight()
+ updateHalo();updateVapor();air(fxDt);sky.position.copy(cam.position);updateTiles();radar();ren.render(scene,cam);sight()
 }
 $('go').disabled=$('mode').disabled=true;$('go').textContent='Loading terrain…';
 Promise.all([loadJet(),loadRange()]).then(()=>{loaded=true;ui('ready');$('online').disabled=$('go').disabled=$('mode').disabled=false;requestAnimationFrame(frame)}).catch(err=>{console.error(err);$('go').textContent='Retry loading';$('go').disabled=false;$('go').onclick=()=>location.reload()});
@@ -1036,6 +1086,16 @@ for(const t of vapor){
 ctx.restore();
 if(rival?.visible&&project(...rival.position.toArray())[2]>20)aircraft(rival);
 if(plane.visible)aircraft();
+ctx.save();
+for(const p of halo){
+ if(!p.alpha)continue;
+ const [u,v,d]=project(p.pos.x,p.pos.y,p.pos.z);
+ if(d<2)continue;
+ const size=p.size*F/d;
+ ctx.globalAlpha=p.alpha;
+ ctx.drawImage(smokeMap.image,u-size/2,v-size/2,size,size)
+}
+ctx.restore();
 for(const bit of bits){
  const [u,v,d]=project(...bit.p.toArray());
  if(d>1){const radius=F*bit.size/d*.5;ctx.globalAlpha=1-bit.age/bit.life;oval(u,v,radius,radius,'#'+bit.color.toString(16));ctx.globalAlpha=1}

@@ -1,0 +1,17 @@
+Karakoram Flight Club
+Terrain produced using Copernicus WorldDEM™-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
+Source: OpenTopography, Copernicus GLO-90. Elevations rounded to 2 m. Colors, snow, vegetation and lighting are simulated.
+Region: 75–77° E, 35–37° N. Approximate local scale. For entertainment only.
+Three.js license: LICENSE
+
+Game audio • Freesound
+Jetengine loop.aif by smidoid — https://freesound.org/people/smidoid/sounds/128614/
+Creative Commons Attribution 4.0 — https://creativecommons.org/licenses/by/4.0/
+Edited for mono playback, filtering, crossfaded loop, variable speed and volume.
+
+Creative Commons Zero — https://creativecommons.org/publicdomain/zero/1.0/
+Machine Gun.wav by fennelliott — https://freesound.org/people/fennelliott/sounds/380349/
+Foley bullet hit metal 02.wav by martian — https://freesound.org/people/martian/sounds/182263/
+Hit.wav by Abacagi — https://freesound.org/people/Abacagi/sounds/478057/
+Short Explosion by wubitog — https://freesound.org/people/wubitog/sounds/200466/
+Edited, trimmed, resampled and mixed in game.

@@ -379,11 +379,13 @@ document.addEventListener('visibilitychange',()=>{
  if(master)master.gain.setTargetAtTime(document.hidden||muted?0:.74,audio.currentTime,.025)
 });
 
+let manualBank=false,lastMouse=null;
 let aimYaw=0,aimPitch=0,mouseAim=false,orbit=0,elevation=0,viewYaw=0,viewPitch=0,zoom=1,zoomGoal=1;
 let leftHeld=false,pending=false,delay=0,flare=0,serial=0,locked=false;
 const rounds=[],sparks=[];
 const wrap=v=>Math.atan2(sin(v),cos(v));
 function centerView(){
+ manualBank=false;lastMouse=null;
  aimYaw=viewYaw=heading;aimPitch=viewPitch=pitch;
  orbit=elevation=0;mouseAim=false;zoom=zoomGoal=1;
  rounds.length=sparks.length=0;delay=flare=0
@@ -393,6 +395,7 @@ function lockMouse(){
  try{ren.domElement.requestPointerLock?.()?.catch(()=>{})}catch{}
 }
 document.onpointerlockchange=()=>{
+ lastMouse=null;
  const was=locked;locked=document.pointerLockElement===ren.domElement;
  if(was&&!locked&&state==='fly'){leftHeld=false;if(!match)ui('paused')}
  if(locked&&state!=='fly'&&state!=='wreck')document.exitPointerLock()
@@ -403,15 +406,20 @@ document.onmousedown=e=>{
 };
 document.onmouseup=e=>{if(e.button===0){leftHeld=false;ownGun.held=false}};
 document.onmousemove=e=>{
- if(state!=='fly'||touch||(!locked&&e.target.closest?.('a,button')))return;
+ if(state!=='fly'||e.sourceCapabilities?.firesTouchEvents||(!locked&&e.target.closest?.('a,button'))){lastMouse=null;return}
  if(leftHeld&&typeof e.buttons==='number'&&!(e.buttons&1))leftHeld=false;
- const dx=clamp(e.movementX||0,-150,150),dy=clamp(e.movementY||0,-150,150);
+ // Some browsers report only absolute coordinates without pointer capture.
+ const prev=lastMouse;
+ lastMouse=!locked&&Number.isFinite(e.clientX+e.clientY)?[e.clientX,e.clientY]:null;
+ const relative=locked||e.movementX||e.movementY||!prev||!lastMouse;
+ const dx=clamp(relative?(e.movementX||0):e.clientX-prev[0],-150,150);
+ const dy=clamp(relative?(e.movementY||0):e.clientY-prev[1],-150,150);
  if(!dx&&!dy)return;
  if(keys.c){
   orbit=wrap(orbit+dx*.0055);elevation=clamp(elevation-dy*.004,-1.25,1.25);
   return
  }
- leveling=false;if(!mouseAim){aimYaw=heading;aimPitch=pitch;mouseAim=true}
+ manualBank=false;leveling=false;if(!mouseAim){aimYaw=heading;aimPitch=pitch;mouseAim=true}
  aimYaw=heading+clamp(wrap(aimYaw-heading)+dx*.0023/zoom,-1.18,1.18);
  aimPitch=pitch+clamp(aimPitch-pitch-dy*.0023/zoom,-1.18,1.18)
 };
@@ -464,11 +472,13 @@ function steer(dt){
  const available=q*maxCL*wing/(loading*gravity);
  stall=clamp((1.12-available)/.8,0,1);
  const flow=clamp(Math.sqrt(q/14500),.24,1)*clamp(1.23-speed/1400,.67,1);
- if(roll||rudder||nose){mouseAim=false;leveling=false}
- const err=wrap(aimYaw-heading);
+ // Keys take over bank control only. Carry the sight along with the
+ // manual rotation so mouse corrections survive even through a loop.
+ if(roll||rudder||nose){manualBank=true;leveling=false}
+ const err=wrap(aimYaw-heading),verticalErr=aimPitch-pitch;
  const desiredBank=mouseAim?clamp(err*4.1,-1.16,1.16):0;
  const rollCap=craft.roll*.82*flow*wing;
- const rollTarget=roll?roll*rollCap:mouseAim||leveling?clamp(wrap(desiredBank-bank)*5,-rollCap,rollCap):0;
+ const rollTarget=roll?roll*rollCap:(mouseAim&&!manualBank)||leveling?clamp(wrap(desiredBank-bank)*5,-rollCap,rollCap):0;
  // Control inertia and aerodynamic damping. Releasing A/D stops rotation
  // without unwinding the accumulated roll.
  rollRate+=(rollTarget-rollRate)*(1-Math.exp(-dt*(roll?7:12)));
@@ -487,8 +497,9 @@ function steer(dt){
  let pitchAssist=0;
  if(mouseAim){
   const rate=clamp(err*2.8,-craft.turn*flow,craft.turn*flow)*wing;
-  heading+=(rate+.2*turn)*dt;
-  pitchAssist=clamp((aimPitch-pitch)*3.4,-authority,authority);
+  heading+=(rate+(manualBank?1:.2)*turn)*dt;
+  if(manualBank)aimYaw=heading+err-rate*dt;
+  pitchAssist=clamp(verticalErr*3.4,-authority,authority);
   pitch+=pitchAssist*dt
  }else heading+=turn*dt;
  const sink=gravity/speed*Math.max(0,1-support*upright)*assist;
@@ -497,12 +508,15 @@ function steer(dt){
  const pull=(pitchRate+pitchAssist)*speed/gravity;
  loadG=clamp(support*(1-rolling)*cos(pitch)+.35*pull,-Math.min(5,available),Math.min(9,available));
  if(!mouseAim){aimYaw=heading;aimPitch=pitch}
+ else if(manualBank)aimPitch=pitch+verticalErr-pitchAssist*dt;
 }
+// Keep increasing camera lead across the full steering range.
+function cameraLead(offset){return .78*offset/(1+.48*abs(offset))}
 function chase(dt){
- const blend=1-Math.exp(-dt*10);
+ const blend=1-Math.exp(-dt*(mouseAim||keys.c?16:10));
  if(!keys.c){orbit*=1-blend;elevation*=1-blend}
- const yaw=heading+orbit+(keys.c?0:clamp(wrap(aimYaw-heading)*.70,-.48,.48));
- const tilt=pitch+elevation+(keys.c?0:clamp((aimPitch-pitch)*.68,-.33,.33));
+ const yaw=heading+orbit+(keys.c?0:cameraLead(wrap(aimYaw-heading)));
+ const tilt=pitch+elevation+(keys.c?0:cameraLead(aimPitch-pitch));
  viewYaw+=wrap(yaw-viewYaw)*blend;viewPitch+=(tilt-viewPitch)*blend;
  zoom+=(zoomGoal-zoom)*blend;
  cam.zoom=zoom;cam.updateProjectionMatrix();
@@ -1109,7 +1123,7 @@ function ui(s){
  $('pause').className=match?'exit':'';let fly=s==='fly';$('launch').hidden=fly;$('pause').hidden=!fly;$('touch').hidden=!touch||!fly;$('controls').hidden=touch||!fly;
  $('go').textContent=({ready:'Start flight',paused:'Resume',won:'Fly again',crash:'Retry flight'}[s])+'   →';
  $('mode').textContent=s==='paused'?'Restart flight':free?'⇄   K2 challenge':'⇄   Free flight';
- ownGun.held=false;keys={};burst=0;leftHeld=pending=false;flare=0;
+ lastMouse=null;ownGun.held=false;keys={};burst=0;leftHeld=pending=false;flare=0;
  if(!fly&&document.pointerLockElement)document.exitPointerLock();
  engineMix()
 }
@@ -1125,7 +1139,7 @@ onkeydown=e=>{
  let k=e.key.toLowerCase();
  if(k==='f'&&state==='fly'){levelWings();return}
  if([' ','arrowleft','arrowright','arrowup','arrowdown','enter'].includes(k))e.preventDefault();if(!e.repeat){if(!loaded||swapping)return;if(k===' '&&state==='fly')pending=true;if(k==='p'||k==='escape'){if(state==='fly')ui('paused');else if(state==='paused'&&k==='p'){ui('fly');lockMouse()}}else if(state!=='fly'&&(k==='enter'||k===' ')){$('go').click();return}else if(k==='r'){reset();ui('ready')}}if(!e.repeat||k!==' '||keys[k])keys[k]=true}
-onkeyup=e=>{keys[e.key.toLowerCase()]=false;if(e.key===' ')ownGun.held=false};onblur=()=>{keys={};pending=leftHeld=false;if(!match&&state==='fly')ui('paused')};
+onkeyup=e=>{keys[e.key.toLowerCase()]=false;if(e.key===' ')ownGun.held=false};onblur=()=>{lastMouse=null;keys={};pending=leftHeld=false;if(!match&&state==='fly')ui('paused')};
 $('level').onclick=levelWings;
 for(let b of document.querySelectorAll('[data-k]')){b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);keys[b.dataset.k]=true;if(b.dataset.k===' ')pending=true};b.onlostpointercapture=()=>keys[b.dataset.k]=false}
 function radar(){

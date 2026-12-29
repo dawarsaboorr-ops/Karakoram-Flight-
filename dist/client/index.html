@@ -1,4 +1,4 @@
-<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,user-scalable=no"><title>Karakoram Flight Club · Fighter flight</title>
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"><title>Karakoram Flight Club · Fighter flight</title>
 <style>
 *{box-sizing:border-box;user-select:none;touch-action:none}body{margin:0;background:#fcd19c;color:white;font-family:Arial,sans-serif;overflow:hidden}canvas,#shade{position:fixed;inset:0}#shade{background:linear-gradient(#21314944,transparent 24%,transparent 67%,#201b24a6);pointer-events:none}header,footer,.group,button,#launch,#nav{display:flex;align-items:center}header,footer{position:fixed;left:3.6%;right:3.6%;justify-content:space-between}header{top:4.5%}footer{bottom:5%}.group{gap:10px}button{justify-content:center;font:700 14px Arial;color:white;background:#15283955;backdrop-filter:blur(12px);border:1px solid #ffffff59;cursor:pointer;border-radius:32px;height:44px;min-width:44px}button:hover{background:#19334bbc}svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}#logo{width:57px;height:48px;fill:white;stroke:none}b{font-size:30px;line-height:1;letter-spacing:-1px;font-style:italic}small{display:block;font:bold 10px Arial;letter-spacing:2.4px;margin-top:4px}#launch,#nav{position:fixed;left:50%;transform:translateX(-50%);flex-direction:column;white-space:nowrap}#launch{bottom:5%;gap:12px}#go{background:#ffda67;color:#26232a;height:56px;min-width:208px;gap:12px;font-size:18px;border:none;box-shadow:0 5px 25px #3d1c1744}#go:hover{background:#ffe997}#mode{height:34px;font-size:13px;padding:0 14px;gap:9px}#nav{top:5%;gap:7px;text-shadow:0 1px 7px #34253777}#label{font-size:18px;font-weight:bold}#hint{font-size:12px;font-weight:600;text-shadow:0 1px 4px #000}footer{pointer-events:none}footer div:last-child{text-align:right}footer strong{font-size:32px;line-height:1.35;font-variant-numeric:tabular-nums}footer span{font-weight:bold;font-size:12px}#msg{position:fixed;top:21%;width:100%;text-align:center;font-weight:bold;font-size:22px;text-shadow:0 2px 6px #422}#controls{position:fixed;bottom:5%;left:50%;transform:translateX(-50%);font-size:12px;white-space:nowrap}#touch{position:fixed;bottom:16%;left:4%;right:4%;display:flex;justify-content:space-between}#touch button{height:58px;width:58px;font-size:25px}#touch button:active{background:#ffda67;color:black}[hidden]{display:none!important}
 @media(max-width:720px){#logo{width:38px}b{font-size:21px}small{font-size:8px;letter-spacing:1.5px}#nav{top:14%}#go{min-width:152px;height:48px;font-size:16px}footer strong{font-size:23px}footer span{font-size:10px}#hint{display:none}.group{gap:5px}button{height:39px;min-width:39px}#msg{top:25%}}
@@ -40,6 +40,85 @@ body{background:linear-gradient(#214766,#c6d9e5);text-shadow:0 2px 7px #0b263c99
 @media(max-width:780px){#resist{font-size:8px}}
 #touch #level{position:absolute;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%);font-size:11px;height:32px;width:50px}
 @media(max-width:1050px){#controls{font-size:10px}#hint{font-size:10px}}
+#weapons{position:absolute;right:0;bottom:calc(100% + 48px);display:flex;gap:4px}#weapons button{font-size:10px;height:34px;width:48px}#duels{gap:7px}#duels button{height:38px;padding:0 14px;font-size:13px}#cpu{background:#123b47ed;border-color:#75efcb;color:#bcfff0}#cpu:disabled{opacity:.5}#cpu:hover{background:#175860}@media(max-height:600px){#duels button{height:32px}}html,body{overscroll-behavior:none;-webkit-user-select:none;-webkit-touch-callout:none}
+body.mobile{--l:max(12px,env(safe-area-inset-left));--r:max(12px,env(safe-area-inset-right));--t:max(8px,env(safe-area-inset-top));--b:max(12px,env(safe-area-inset-bottom));--size:clamp(96px,28vmin,138px);--key:clamp(46px,14vmin,65px)}
+.mobile button{backdrop-filter:none;-webkit-tap-highlight-color:transparent;background-color:#0b2339ca}
+.mobile #hint,.mobile #controls,.mobile #credit,.mobile #resist,.mobile #delta,.mobile #aero,.mobile #full:disabled{display:none!important}
+.mobile #lobby{overflow-y:auto;max-height:90dvh;touch-action:pan-y;z-index:8}
+.mobile #lobby *{touch-action:pan-y}
+.mobile #room{font-size:16px;user-select:text;-webkit-user-select:text}
+.mobile header{top:var(--t);left:var(--l);right:var(--r);z-index:6;pointer-events:none}
+.mobile header button{pointer-events:auto;height:40px;min-width:40px;width:40px}
+.mobile header .group{gap:5px}
+.mobile #logo{width:32px;height:32px}
+.mobile header b{font-size:15px}.mobile header small{font-size:8px}
+.mobile #launch{bottom:var(--b);gap:7px}
+.mobile #nav{top:var(--t);gap:3px;max-width:53%;padding:5px 10px;backdrop-filter:none;white-space:normal;text-align:center}
+.mobile #tag,.mobile #status{font-size:9px;letter-spacing:.6px}
+.mobile #label{font-size:13px}
+.mobile #msg{top:25%;font-size:14px;pointer-events:none}
+.mobile footer{display:none;left:var(--l);right:auto;bottom:auto;top:var(--t);gap:13px}
+.mobile.flying footer{display:flex}
+.mobile footer strong{font-size:17px}.mobile footer span,.mobile footer small{font-size:8px;letter-spacing:.6px}
+.mobile.flying header>.group:first-child{display:none}
+.mobile.flying header{justify-content:flex-end}
+.mobile #thrust{left:var(--l);right:auto;bottom:auto;top:calc(var(--t) + 49px);font-size:9px;width:100px;padding:4px 7px;text-align:left}
+.mobile #track{margin:3px 0 0;height:3px}
+.mobile #radar:not([hidden]){display:block;left:auto;right:var(--r);bottom:auto;top:calc(var(--t) + 48px);width:clamp(62px,18vmin,98px);height:auto;z-index:2}
+.mobile #touch{display:block;position:fixed;inset:0;pointer-events:none;z-index:4}
+#touch>div{position:absolute;display:flex;gap:6px;pointer-events:auto}
+#touch #look{inset:0}
+#touch button,#touch #level{height:44px;min-width:44px;width:auto;margin:0;padding:0 9px;font:700 11px Arial;letter-spacing:.3px;position:static;transform:none;border:1px solid #badff880;background:#09253dcc;color:#f1fbff}
+#touch #trim{left:50%;transform:translateX(-50%);bottom:var(--b)}
+#touch #trim [data-k]{font-size:23px;padding:0}
+#touch #stick{border-radius:50%;width:var(--size);height:var(--size);left:var(--l);bottom:var(--b);background:radial-gradient(circle,#051e386b,#09233e88);border:2px solid #d5f3ff94;box-shadow:inset 0 0 0 6px #02213540;align-items:center;justify-content:center}
+#stick i,#stick i:after{position:absolute;display:block;height:1px;width:85%;background:#eef9ff70}
+#stick i:after{content:"";width:100%;transform:rotate(90deg)}
+#knob{width:39%;height:39%;background:radial-gradient(circle at 40% 30%,#f2ffffcf,#74b6cda6);border-radius:50%;box-shadow:0 3px 9px #06213e61;border:1px solid #fff;will-change:transform}
+#touch #engines{left:var(--l);bottom:calc(var(--b) + var(--size) + 8px)}
+#touch #actions{right:var(--r);bottom:var(--b);display:grid;grid-template-columns:repeat(2,var(--key))}
+#touch #actions button{height:var(--key);width:var(--key);padding:0;border-radius:50%;font-size:10px}
+#touch #actions #fire{background:#a33526da;border-color:#ffa07e;font-size:13px}
+#touch #actions #msl{background:#824318dc;border-color:#ffcc74;font-size:12px}
+#touch #actions #scan{border-color:#68efce;color:#aaffea}
+#touch button[aria-pressed=true],#touch button.down,#touch #actions button:active,#touch #actions #scan[aria-pressed=true]{background:#80ffdf;color:#082334}
+#touch #actions #fire.down{background:#ffb061;color:#461c0c}
+.mobile #sight{height:100%;width:100%}
+@media(orientation:portrait){
+ .mobile #nav{top:calc(var(--t) + 54px);max-width:88%}
+ .mobile.flying #nav{top:calc(var(--t) + 86px)}
+ .mobile #fleet{top:calc(var(--t) + 112px)}
+ .mobile #spec{font-size:9px;letter-spacing:.6px}
+ .mobile #msg{top:27%}
+ .mobile #launch{bottom:calc(var(--b) + 15px)}
+ .mobile #stick,.mobile #actions{bottom:calc(var(--b) + 57px)}
+ .mobile #touch #engines{bottom:calc(var(--b) + var(--size) + 65px)}
+ .mobile #touch #stick,.mobile #touch #actions{bottom:calc(var(--b) + 57px)}
+ .mobile #radar:not([hidden]){top:calc(var(--t) + 50px);width:65px}
+}
+@media(orientation:landscape){
+ .mobile #fleet{top:calc(var(--t) + 56px);left:var(--l);transform:none}
+ .mobile #fleet .group{flex-direction:column}.mobile #spec{max-width:100px;white-space:normal;letter-spacing:.5px}
+ .mobile #nav{max-width:43%}
+ .mobile #go,.mobile #mode,.mobile #duels button{height:38px;min-width:0;font-size:13px;padding:0 14px}
+ .mobile #launch{gap:5px}
+ .mobile #summary{font-size:11px;max-width:48vw;white-space:normal;text-align:center}
+}
+@media(orientation:landscape) and (max-height:370px){
+ .mobile #radar:not([hidden]){width:54px}
+ .mobile #fleet button{height:29px}
+ .mobile #msg{top:22%}
+}
+.mobile #touch #msl[aria-pressed=true]{background:#ffce66;border-color:#ffefb4;color:#172230}
+.mobile #touch #engines button{padding:0 7px;font-size:10px}
+.mobile #touch #boost[aria-pressed=true]{color:#082234;background:#7bffdc}
+.mobile #credit{pointer-events:none}
+@media(orientation:portrait) and (max-height:700px){
+ .mobile #msg{top:30%;font-size:12px}
+ .mobile #nav{top:calc(var(--t) + 45px)}
+ .mobile.flying #nav{top:calc(var(--t) + 76px)}
+ .mobile #fleet{top:calc(var(--t) + 101px)}
+}
 </style>
 <canvas id=sight hidden></canvas><div id=shade></div>
 <header><div class=group><svg id=logo viewBox="0 0 64 48"><path d="M0 12l26 4 4-11q2-5 4 0l4 11 26-4-5 8-21 4-2 12 8 5v3l-12-2-12 2v-3l8-5-2-12-21-4M8 24l15 3 1 5-12-3M56 24l-15 3-1 5 12-3"/></svg><div><b>KARAKORAM</b><small>FLIGHT CLUB</small></div></div><div class=group>
@@ -49,7 +128,13 @@ body{background:linear-gradient(#214766,#c6d9e5);text-shadow:0 2px 7px #0b263c99
 <div id=nav><small id=tag>JF-17 THUNDER</small><div id=label>K2 ascent</div><small id=status hidden></small></div><div id=msg></div>
 <div id=thrust hidden><div id=power>CRUISE</div><div id=track><div id=fill></div></div><div id=delta>0 m/s²</div><div id=aero></div><div id=resist></div></div><footer><div><small>AIRSPEED</small><strong id=spd>900</strong> <span>KM/H</span><small id=bearing>000° HDG</small></div><div><small>ALTITUDE</small><strong id=alt>5,390</strong> <span>M</span><small id=agl>GROUND CLEARANCE</small></div></footer>
 <section id=fleet hidden aria-label="Select aircraft"><div class=group><button id=jf17 aria-label="JF-17 Thunder">JF-17</button><button id=j10 aria-label="J-10C">J-10C</button><button id=su57 aria-label="Su-57 Felon">Su-57</button></div><small id=spec aria-live=polite></small></section>
-<div id=launch><button id=mode>⇄ &nbsp; Free flight</button><button id=go>Start flight &nbsp; →</button><button id=online disabled>Online duel &nbsp; 1v1</button><div id=summary hidden></div><div id=hint>Move mouse to steer &nbsp; · &nbsp; Left-click to fire &nbsp; · &nbsp; Hold C to look around &nbsp; · &nbsp; Scroll to zoom<br>W / S &nbsp; Thrust / brake &nbsp; · &nbsp; A / D &nbsp; Roll &nbsp; · &nbsp; F &nbsp; Level wings &nbsp; · &nbsp; Q / E &nbsp; Yaw &nbsp; · &nbsp; ↑ ↓ &nbsp; Hold to loop &nbsp; · &nbsp; M &nbsp; Mute &nbsp; · &nbsp; P &nbsp; Pause</div></div>
-<div id=controls hidden>Mouse &nbsp; Steer &nbsp; · &nbsp; Left-click &nbsp; Fire &nbsp; · &nbsp; C &nbsp; Look &nbsp; · &nbsp; W / S &nbsp; Speed &nbsp; · &nbsp; A / D &nbsp; Roll &nbsp; · &nbsp; F &nbsp; Level wings &nbsp; · &nbsp; M &nbsp; Mute &nbsp; · &nbsp; P &nbsp; Pause</div>
-<section id=lobby hidden><small>KARAKORAM &nbsp; / &nbsp; 1V1</small><h2>Online duel</h2><strong id=roomId></strong><div id=info></div><div id=choices><button id=quick>Quick Match</button><small>PRIVATE DUEL</small><button id=host>Create private room</button><div class=group><input id=room placeholder="Room code" maxlength=6 aria-label="Room code" autocomplete=off><button id=join>Join</button></div></div><button id=back>Back</button></section><div id=touch hidden><button id=level aria-label="Level wings">LVL</button><div class=group><button data-k=a>←</button><button data-k=d>→</button></div><div class=group><button data-k=s>−</button><button data-k=w>+</button><button data-k=" ">FIRE</button></div><div class=group><button data-k=arrowup>↑</button><button data-k=arrowdown>↓</button></div></div>
+<div id=launch><button id=mode>⇄ &nbsp; Free flight</button><button id=go>Start flight &nbsp; →</button><div id=duels class=group><button id=cpu disabled>Vs Computer</button><button id=online disabled>Online duel</button></div><div id=summary hidden></div><div id=hint>Move mouse to steer &nbsp; · &nbsp; Left-click to fire &nbsp; · &nbsp; V cockpit · C look · R radar practice · Shift launch · G flares &nbsp; · &nbsp; Scroll to zoom<br>W / S &nbsp; Thrust / brake &nbsp; · &nbsp; A / D &nbsp; Roll &nbsp; · &nbsp; F &nbsp; Level wings &nbsp; · &nbsp; Q / E &nbsp; Yaw &nbsp; · &nbsp; ↑ ↓ &nbsp; Hold to loop &nbsp; · &nbsp; M &nbsp; Mute &nbsp; · &nbsp; P &nbsp; Pause</div></div>
+<div id=controls hidden>R / right click radar · Shift launch · G flares · Left click gun &nbsp; · &nbsp; C &nbsp; Look &nbsp; · &nbsp; W / S &nbsp; Speed &nbsp; · &nbsp; A / D &nbsp; Roll &nbsp; · &nbsp; V &nbsp; Cockpit &nbsp; · &nbsp; F &nbsp; Level wings &nbsp; · &nbsp; M &nbsp; Mute &nbsp; · &nbsp; P &nbsp; Pause</div>
+<section id=lobby hidden><small>KARAKORAM &nbsp; / &nbsp; 1V1</small><h2>Online duel</h2><strong id=roomId></strong><div id=info></div><div id=choices><button id=quick>Quick Match</button><small>PRIVATE DUEL</small><button id=host>Create private room</button><div class=group><input id=room placeholder="Room code" maxlength=6 aria-label="Room code" autocomplete=off><button id=join>Join</button></div></div><button id=back>Back</button></section><div id="touch" hidden>
+ <div id="look" aria-label="Drag to look around"></div>
+ <div id="stick" role="group" aria-label="Drag to steer"><i></i><span id="knob"></span></div>
+ <div id="engines"><button id="boost" aria-pressed="false">THRUST</button><button data-k="s">BRAKE</button></div>
+ <div id="actions"><button id="scan">RADAR</button><button id="msl">MSL</button><button id="decoy">FLARE</button><button data-k=" " id="fire">FIRE</button></div>
+ <div id="trim"><button data-k="a" aria-label="Roll left">↶</button><button id="level">LEVEL</button><button data-k="d" aria-label="Roll right">↷</button><button id="view">VIEW</button></div>
+</div>
 <canvas id=radar width=220 height=220 hidden></canvas><a id=credit href="terrain.txt" target="_blank">Game credits</a><script src=three.js></script><script src=game.js></script></html>

@@ -1,5 +1,6 @@
 const fs=require('fs'),THREE=require('../dist/client/three.js'),soft=process.argv[2],noop=()=>{},ctx=new Proxy({},{get:(_,p)=>p==='getImageData'?()=>({data:new Uint8Array(2400*2400*4)}):()=>({addColorStop:noop})}),els={},document={addEventListener:noop,body:{prepend:noop},createElement:()=>({getContext:k=>k==='webgl2'&&soft?null:ctx}),getElementById:k=>els[k]??={value:'',hidden:true,setAttribute:noop,style:{},getContext:()=>ctx,click(){this.onclick()}},querySelectorAll:()=>[]},matchMedia=()=>({}),innerWidth=1200,innerHeight=700,devicePixelRatio=1,requestAnimationFrame=noop,fetch=async n=>new Response(fs.readFileSync('dist/client/'+n));
 THREE.WebGLRenderer=class{shadowMap={};setSize(){}setPixelRatio(){} capabilities={getMaxAnisotropy:()=>4};render(s,c){s.updateMatrixWorld();c.updateMatrixWorld()}};
+THREE.TextureLoader.prototype.load=function(n,done){if(!n.startsWith('blob:'))fs.accessSync('dist/client/'+n);const t=new THREE.Texture();done?.(t);return t};
 THREE.TextureLoader.prototype.loadAsync=async n=>{if(!n.startsWith('blob:'))fs.accessSync('dist/client/'+n);return new THREE.Texture()};
 eval(fs.readFileSync('dist/client/game.js','utf8')+`
 setTimeout(async()=>{

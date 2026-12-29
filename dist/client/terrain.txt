@@ -30,3 +30,17 @@ J-10C (War Thunder) Line Of Contact by KojfDiscord (https://sketchfab.com/KojfDi
 https://sketchfab.com/3d-models/j-10c-war-thunder-line-of-contact-44db8e9f933a428a938b61817cd7ba90
 Sukhoi Su-57 "Felon" by andertan (https://sketchfab.com/andertan)
 https://sketchfab.com/3d-models/sukhoi-su-57-felon-09d546b4355c4fa6882ca46e05069bee
+
+Spacefighter Cockpit (Wasp Interdictor) by Comrade1280
+https://sketchfab.com/3d-models/spacefighter-cockpit-wasp-interdictor-db4aa67fe1164ec088083d7dac2d273f
+CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+Adapted for all three aircraft. Transformed and compressed geometry, omitted glass, optimized textures and added control animation.
+
+PL-15 air-to-air missile by xFORTUNAx
+https://sketchfab.com/3d-models/pl-15-air-to-air-missile-6d3a86f1b21248f8b49fb4a78327a35a
+CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+Converted geometry and reduced textures for the shared arcade missile.
+Launch, lock warning and close alert sounds supplied by the game owner.
+Radar settings and launch animation are fictional gameplay features.
+
+Wing stores separated from aircraft, Su-57 belly panels cut from the supplied mesh and animated.

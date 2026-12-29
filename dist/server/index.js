@@ -4,10 +4,10 @@ export default {async fetch(req,env){
  const url=new URL(req.url);
  if(url.pathname!=='/duel')return env.ASSETS.fetch(req);
  if(req.method!=='POST'||!req.headers.get('content-type')?.startsWith('application/json'))return fail('Invalid request');
- const raw=await req.text();if(raw.length>2000)return fail('Invalid packet');
+ const raw=await req.text();if(raw.length>2400)return fail('Invalid packet');
  let q;try{q=JSON.parse(raw)}catch{return fail('Invalid packet')}
  if(!q||typeof q!=='object')return fail('Invalid packet');
- if(q.op!=='leave'&&q.version!==2)return fail('Refresh the page to update the game');
+ if(q.op!=='leave'&&q.version!==3)return fail('Refresh the page to update the game');
  const now=Date.now(),db=env.DB,sql=(s,...args)=>db.prepare(s).bind(...args);
  const token=crypto.randomUUID(),code=String(q.code||'').toUpperCase();
  if(q.op==='quick'){
@@ -37,7 +37,8 @@ export default {async fetch(req,env){
   await sql('UPDATE duels SET closed=1 WHERE code=? AND '+me+'=?',code,q.token).run();return send({ok:true})
  }
  const p=q.p;
- if(q.op!=='sync'||!Array.isArray(p)||p.length!==15||!p.slice(0,14).every(Number.isFinite)
+ if(q.op!=='sync'||!Array.isArray(p)||p.length!==16||!Array.isArray(p[15])||p[15].length!==8
+  ||!p[15].every((v,i)=>Number.isInteger(v)&&v>=(i<5?0:-300000)&&v<=([1,4,10000,8,2][i]??300000))||!p.slice(0,14).every(Number.isFinite)
   ||![0,1,2].includes(p[9])||!Array.isArray(p[14])||!p[14].length||p[14].length>12
   ||!p[14].every(f=>Array.isArray(f)&&f.length===9&&f.every(n=>Number.isFinite(n)&&Math.abs(n)<1e10)&&f[7]>=0&&f[7]<=690)
   ||!p.slice(11,14).every(n=>Number.isInteger(n)&&n>=0&&n<=100)

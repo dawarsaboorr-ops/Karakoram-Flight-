@@ -14,7 +14,7 @@ Serve the files in `dist/client` at the web root and route POST requests to `/du
 
 ## Controls
 
-Move the mouse to steer, hold C to look around and scroll to zoom. Use W and S for throttle and braking, A and D to bank, Q and E for yaw and the up and down arrows for continuous pitch. Hold Up for a full vertical loop and release to hold your attitude. Leave enough altitude for a dive. Fire with left click or Space. M toggles sound. P pauses solo flight or exits a duel.
+Move the mouse to steer, hold C to look around and scroll to zoom. Use W and S for throttle and braking, A and D for continuous axial rolls, Q and E for yaw and the up and down arrows for continuous pitch. Release roll to hold bank. Press F (LVL on touch) to level the wings. Hold Up for a full vertical loop. Bank first and pull up to turn in the direction of the bank. Leave enough altitude for a dive. Fire with left click or Space. M toggles sound. P pauses solo flight or exits a duel.
 
 ## Aircraft
 
@@ -25,6 +25,16 @@ Move the mouse to steer, hold C to look around and scroll to zoom. Use W and S f
 | Su-57 Felon | Mach 2.0 | Twin afterburners, strongest acceleration and pitch authority |
 
 This is an arcade flight model. The local speed of sound varies with height. The control rates and acceleration curves are gameplay settings. All pilots use the same damage and gun rules.
+
+## Flight physics
+
+Manual controls rotate around the aircraft’s own axes. Angular rates build and decay over time. Mouse input resumes assisted steering. The BANK readout is in degrees and DRAG shows the deceleration due to air resistance alone. The acceleration above it includes thrust and gravity.
+
+The game estimates density from altitude and computes drag from dynamic pressure, profile drag, lift demand, control inputs, braking and a drag rise near Mach 1. At low dynamic pressure the controls soften and the nose drops. Ease off the pull and add power to recover. The engine has assisted cruise trim. The model uses tuned coefficients, simplified stall behavior and a speed floor.
+
+Run `node tests/dynamics.cjs` from the repository root with Node 22 or newer to check roll, recovery, local pitch, energy, drag and low-speed behavior for all three jets. These are headless simulations with a stub renderer.
+
+References from NASA Glenn include [aircraft rotations](https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/aircraft-rotations/), [turns](https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/aircraft-motion-turns/), [drag](https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/drag-equation/), [induced drag](https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/induced-drag-coefficient/) and the [atmosphere](https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/earth-atmosphere-equation-metric/).
 
 ## Assets
 

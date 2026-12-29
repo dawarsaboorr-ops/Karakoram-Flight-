@@ -139,13 +139,45 @@ async function loadJet(model=plane,lite=ren.soft){
  
 }
 let power=0,accel=0,burst=0;
+// Assisted point-mass flight. Rates are in rad/s, speed in m/s, heights in metres.
+// Effective wing loading (kg/m²), profile drag, induced factor and maximum CL.
+// These are game tunings, not measured aircraft performance tables.
+const aero=[
+ {loading:390,cd:.028,k:.082,maxCL:1.48},
+ {loading:365,cd:.026,k:.074,maxCL:1.60},
+ {loading:350,cd:.024,k:.071,maxCL:1.66}
+];
+const gravity=9.80665;
+let rollRate=0,pitchRate=0,yawRate=0,loadG=1,dragAccel=0,stall=0,leveling=false;
+function density(height){
+ const h=clamp(height,0,11500);
+ return 1.225*Math.pow(1-.0065*Math.min(h,11000)/288.15,4.256)*Math.exp(-Math.max(0,h-11000)/6342)
+}
+function waveDrag(m){
+ return .012*Math.exp(-(((m-1.04)/.17)**2))+.006*clamp((m-.9)/.3,0,1)
+}
+function resistance(v,rho,load,brake){
+ const {loading,cd,k,maxCL}=aero[selected];
+ const q=.5*rho*v*v;
+ const cl=clamp(load*loading*gravity/Math.max(q,1),-maxCL,maxCL);
+ const m=v/soundSpeed();
+ const wave=waveDrag(m);
+ const extra=.004*abs(rollRate)+.025*abs(yawRate)+.015*damagePart(0)+.01*damagePart(1);
+ return q*(cd+k*cl*cl+wave+extra+(brake?.22:0))/loading
+}
 function drive(dt){
  const pushing=keys.w&&!keys.s;
  power=clamp(power+dt*(pushing?.15:-1.45),0,1);
- const drag=.00012*(speed*speed-250*250);
- const force=keys.s?-32:pushing?(6+power*craft.boost)*(1-.48*damagePart(2)):0;
- const previous=speed;
- speed=clamp(speed+(force-drag-8*sin(pitch))*dt,140,craft.mach*soundSpeed());
+ const previous=speed,rho=density(y);
+ dragAccel=resistance(speed,rho,loadG,keys.s);
+ // Cruise trim holds 250 m/s in clean level flight. Maneuver drag stays uncompensated.
+ const {loading,cd,k}=aero[selected],q0=.5*rho*250*250;
+ const trim=q0*(cd+waveDrag(250/soundSpeed()))/loading+k*loading*gravity*gravity/q0;
+ const trimControl=clamp((250-speed)*.065,-trim,12);
+ const lapse=clamp((rho/.72)**.33,.74,1.1);
+ const boost=pushing?(6+power*craft.boost)*lapse:0;
+ const thrust=keys.s?0:(trim+trimControl+boost)*(1-.48*damagePart(2));
+ speed=clamp(speed+(thrust-dragAccel-gravity*sin(pitch))*dt,55,craft.mach*soundSpeed());
  accel=(speed-previous)/dt;
  gun(dt)
 }
@@ -170,8 +202,10 @@ function installFX(){
 function animateFX(){
  $('thrust').hidden=state!=='fly';
  $('fill').style.width=(power*100)+'%';
- $('power').textContent=keys.s?'BRAKE':keys.w?(speed>=craft.mach*soundSpeed()-.1?'MAX SPEED':'THRUST '+Math.round(power*100)+'%'):speed>251?'COAST':'CRUISE';
+ $('power').textContent=leveling?'LEVELING':keys.s?'BRAKE':keys.w?(speed>=craft.mach*soundSpeed()-.1?'MAX SPEED':'THRUST '+Math.round(power*100)+'%'):speed>251?'COAST':'CRUISE';
  $('delta').textContent=(accel>0?'+':'')+accel.toFixed(1)+' m/s²';
+ $('aero').textContent='BANK '+Math.round(wrap(bank+(cos(pitch)<0?pi:0))*180/pi)+'°';
+ $('resist').textContent='DRAG '+dragAccel.toFixed(1)+' m/s²';
  if(ren.soft)return;
  second.visible=plume.visible=power>0;
  plume.scale.z=(.95+4.35*power)*(1+.04*sin(elapsed*81));
@@ -377,7 +411,7 @@ document.onmousemove=e=>{
   orbit=wrap(orbit+dx*.0055);elevation=clamp(elevation-dy*.004,-1.25,1.25);
   return
  }
- if(!mouseAim){aimYaw=heading;aimPitch=pitch;mouseAim=true}
+ leveling=false;if(!mouseAim){aimYaw=heading;aimPitch=pitch;mouseAim=true}
  aimYaw=heading+clamp(wrap(aimYaw-heading)+dx*.0023/zoom,-1.18,1.18);
  aimPitch=pitch+clamp(aimPitch-pitch-dy*.0023/zoom,-1.18,1.18)
 };
@@ -385,20 +419,84 @@ document.addEventListener('wheel',e=>{
  if(state!=='fly')return;
  e.preventDefault();zoomGoal=clamp(zoomGoal*Math.exp(-Math.sign(e.deltaY)*.14),1,1.85)
 },{passive:false});
+// Rotate in the jet's local axes, then recover the nearest continuous angles
+// for the chase camera, sight, terrain renderer and multiplayer snapshots.
+const attitude=new T.Quaternion(),stepRotation=new T.Quaternion(),axis=new T.Vector3();
+const forward=new T.Vector3(),rightWing=new T.Vector3(),angles=new T.Euler(0,0,0,'YXZ');
+function rotateBody(dt){
+ attitude.setFromEuler(angles.set(pitch,-heading,-bank,'YXZ'));
+ axis.set(pitchRate,-yawRate,-rollRate);
+ const angle=axis.length()*dt;
+ if(angle<1e-9)return;
+ attitude.multiply(stepRotation.setFromAxisAngle(axis.normalize(),angle)).normalize();
+ forward.set(0,0,-1).applyQuaternion(attitude);
+ rightWing.set(1,0,0).applyQuaternion(attitude);
+ const horizontal=Math.hypot(forward.x,forward.z);
+ if(horizontal>1e-7){
+  let delta=wrap(Math.atan2(forward.x,-forward.z)-heading);
+  if(abs(delta)>pi/2)delta=wrap(delta+pi);
+  heading+=delta
+ }
+ pitch+=wrap(Math.atan2(forward.y,forward.x*sin(heading)-forward.z*cos(heading))-pitch);
+ const lateral=rightWing.x*cos(heading)+rightWing.z*sin(heading);
+ const vertical=rightWing.y*cos(pitch)+sin(pitch)*(rightWing.z*cos(heading)-rightWing.x*sin(heading));
+ bank+=wrap(Math.atan2(-vertical,lateral)-bank)
+}
+// When recovery begins on the far side of a vertical loop, re-express
+// the same attitude in the upright reference frame without moving the jet.
+let recoveryRoll=0;
+function levelWings(){
+ if(state!=='fly')return;
+ if(cos(pitch)<0){
+  heading+=pi;pitch=wrap(pi-pitch);bank+=pi;
+  viewYaw+=pi;viewPitch=pitch+wrap(pi-viewPitch-pitch);
+  recoveryRoll=pi;orbit=elevation=0
+ }
+ aimYaw=heading;aimPitch=pitch;leveling=true;mouseAim=false
+}
 function steer(dt){
- const roll=+(!!(keys.d||keys.arrowright))-!!(keys.a||keys.arrowleft);
+ const roll=+!!(keys.d||keys.arrowright)-!!(keys.a||keys.arrowleft);
  const nose=+!!keys.arrowup-!!keys.arrowdown;
  const rudder=+!!keys.e-!!keys.q;
+ const wing=1-.45*damagePart(0),tail=1-.42*damagePart(1);
+ const q=.5*density(y)*speed*speed;
+ const {loading,maxCL}=aero[selected];
+ const available=q*maxCL*wing/(loading*gravity);
+ stall=clamp((1.12-available)/.8,0,1);
+ const flow=clamp(Math.sqrt(q/14500),.24,1)*clamp(1.23-speed/1400,.67,1);
+ if(roll||rudder||nose){mouseAim=false;leveling=false}
  const err=wrap(aimYaw-heading);
- const desired=roll?roll*1.08:mouseAim&&!rudder?clamp(err*4.1,-1.12,1.12):0;
- bank+=(desired-bank)*dt*craft.roll*(1-.45*damagePart(0));
- // Keep pitch continuous through both poles and retain attitude on release.
- const authority=craft.pull*clamp(305/speed,.60,1.08)*(1-.42*damagePart(1));
- const demand=nose|| (mouseAim?clamp((aimPitch-pitch)*3.4/authority,-1,1):0);
- pitch+=demand*authority*dt;
- heading+=(bank*craft.turn*(1-.2*damagePart(0))+rudder*.32+(mouseAim&&!roll&&!rudder?clamp(err*.97,-.14,.14):0))*dt;
- if(roll||rudder||!mouseAim)aimYaw=heading;
- if(nose||!mouseAim)aimPitch=pitch
+ const desiredBank=mouseAim?clamp(err*4.1,-1.16,1.16):0;
+ const rollCap=craft.roll*.82*flow*wing;
+ const rollTarget=roll?roll*rollCap:mouseAim||leveling?clamp(wrap(desiredBank-bank)*5,-rollCap,rollCap):0;
+ // Control inertia and aerodynamic damping. Releasing A/D stops rotation
+ // without unwinding the accumulated roll.
+ rollRate+=(rollTarget-rollRate)*(1-Math.exp(-dt*(roll?7:12)));
+ if(leveling&&abs(wrap(bank))<.004&&abs(rollRate)<.025){leveling=false;bank-=wrap(bank);rollRate=0}
+ const authority=craft.pull*clamp(305/speed,.60,1.08)*tail*flow;
+ pitchRate+=(nose*authority-pitchRate)*(1-Math.exp(-dt*(nose?9:18)));
+ yawRate+=(rudder*.32*flow*tail-yawRate)*(1-Math.exp(-dt*9));
+ rotateBody(dt);
+ // A pure axial roll is unloaded by the assist. Once bank is held, tilted
+ // lift turns the track and insufficient vertical lift lets the nose fall.
+ const rolling=clamp(abs(rollRate)/.8,0,1);
+ const upright=cos(bank)*(cos(pitch)<0?-1:1);
+ const support=clamp(1/Math.max(.35,upright),1,Math.min(2.85,Math.max(1,available)));
+ const assist=(1-rolling)*(1-Math.min(1,abs(pitchRate)/.3));
+ const turn=gravity*support*sin(bank)/speed*assist*wing*(craft.turn/.385);
+ let pitchAssist=0;
+ if(mouseAim){
+  const rate=clamp(err*2.8,-craft.turn*flow,craft.turn*flow)*wing;
+  heading+=(rate+.2*turn)*dt;
+  pitchAssist=clamp((aimPitch-pitch)*3.4,-authority,authority);
+  pitch+=pitchAssist*dt
+ }else heading+=turn*dt;
+ const sink=gravity/speed*Math.max(0,1-support*upright)*assist;
+ pitch-=(sink+stall*.36)*cos(pitch)*dt;
+ // Compress high arcade pitch rates into a bounded effective lift demand.
+ const pull=(pitchRate+pitchAssist)*speed/gravity;
+ loadG=clamp(support*(1-rolling)*cos(pitch)+.35*pull,-Math.min(5,available),Math.min(9,available));
+ if(!mouseAim){aimYaw=heading;aimPitch=pitch}
 }
 function chase(dt){
  const blend=1-Math.exp(-dt*10);
@@ -409,9 +507,11 @@ function chase(dt){
  zoom+=(zoomGoal-zoom)*blend;
  cam.zoom=zoom;cam.updateProjectionMatrix();
  const back=Math.max(24+power*2,14/cam.aspect)*zoom*craft.size;
- cam.position.set(0,.315*back/zoom,back).applyEuler(new T.Euler(viewPitch,-viewYaw,0,'YXZ')).add(plane.position);
+ recoveryRoll=Math.max(0,recoveryRoll-dt*4.8);
+ cam.position.set(-sin(recoveryRoll)*.315*back/zoom,cos(recoveryRoll)*.315*back/zoom,back).applyEuler(new T.Euler(viewPitch,-viewYaw,0,'YXZ')).add(plane.position);
  cam.position.y=Math.max(cam.position.y,floorAt(cam.position.x,cam.position.z)+2);
- cam.rotation.set(viewPitch-.165/zoom,-viewYaw,-bank*.12,'YXZ')
+ cam.rotation.set(viewPitch,-viewYaw,0,'YXZ');
+ cam.rotateZ(recoveryRoll-.12*sin(bank));cam.rotateX(-.165/zoom)
 }
 function gunRay(a=x,b=y,c=z,h=heading,t=pitch,k=bank,airspeed=speed,spec=craft){
  const rot=new T.Euler(t,-h,-k,'YXZ');
@@ -593,23 +693,30 @@ function playback(m,dt,now){
  const a=q[0],b=q[1]||a;
  const f=clamp((m.cursor-a[0])/Math.max(1,b[0]-a[0]),0,1);
  const mix=i=>a[i]+(b[i]-a[i])*f;
- const h=a[4]+wrap(b[4]-a[4])*f,t=mix(5),k=mix(6);
+ // Blend complete orientations so inverted recovery never unwinds a full turn.
+ const orientation=s=>new T.Quaternion().setFromEuler(new T.Euler(s[5],-s[4],-s[6],'YXZ'));
+ const targetQ=orientation(a).slerp(orientation(b),f);
  const pos=new T.Vector3(mix(1),mix(2),mix(3));
- m.velocity.set(sin(h)*cos(t),sin(t),-cos(h)*cos(t)).multiplyScalar(mix(7));
+ m.velocity.set(0,0,-mix(7)).applyQuaternion(targetQ);
  const extra=clamp((m.cursor-b[0])/1000,0,.33);
  pos.addScaledVector(m.velocity,extra);
  const smooth=1-Math.exp(-dt*23);
  if(!m.seen){
-  m.enemy.copy(pos);m.yaw=h;m.pitch=t;m.roll=k
+  m.enemy.copy(pos);rival.quaternion.copy(targetQ)
  }else{
   // Advance continuously, then blend out packet errors at a bounded speed.
   const move=pos.sub(m.enemy);
   const bound=Math.min(880,mix(7)*1.26+18)*dt;
   move.multiplyScalar(smooth).clampLength(0,bound);
   m.enemy.add(move);
-  m.yaw+=clamp(wrap(h-m.yaw)*smooth,-1.25*dt,1.25*dt);m.pitch+=clamp((t-m.pitch)*smooth,-4*dt,4*dt);m.roll+=clamp((k-m.roll)*smooth,-7*dt,7*dt)
+  const angle=rival.quaternion.angleTo(targetQ);
+  const noseArc=new T.Vector3(0,0,-1).applyQuaternion(rival.quaternion).angleTo(m.velocity);
+  rival.quaternion.slerp(targetQ,Math.min(smooth,7*dt/Math.max(angle,1e-8),1.65*dt/Math.max(noseArc,1e-8)))
  }
- m.seen=true;rival.position.copy(m.enemy);rival.rotation.set(m.pitch,-m.yaw,-m.roll,'YXZ');rival.visible=true;
+ const poseAngles=new T.Euler().setFromQuaternion(rival.quaternion,'YXZ');
+ m.yaw=(m.yaw||0)+wrap(-poseAngles.y-(m.yaw||0));
+ m.pitch=poseAngles.x;m.roll=-poseAngles.z;
+ m.seen=true;rival.position.copy(m.enemy);rival.visible=true;
  const count=(f>=1?b:a)[8];
  if(count>m.shots){
   const ray=gunRay(...m.enemy.toArray(),m.yaw,m.pitch,m.roll,mix(7),planes[m.aircraft]||craft);
@@ -718,7 +825,7 @@ async function sync(m){
  if(data.wait<=0&&m.remote&&rival.children.length){
  m.active=true;m.lastArrival=performance.now();m.offset=m.lastArrival-m.lastStamp;$('lobby').hidden=true;ui('fly');
  $('pause').setAttribute('aria-label','Leave duel');
- $('controls').textContent='Left-click to fire   ·   Move mouse to steer   ·   C to look   ·   M to mute   ·   P to leave';
+ $('controls').textContent='Left-click to fire   ·   A/D roll   ·   F levels wings   ·   C to look   ·   M to mute   ·   P to leave';
  flash=1.3;$('msg').textContent='Duel live'
  }}
  }catch(e){
@@ -994,7 +1101,7 @@ function crashView(dt){
  }
 }
 
-function reset(){sonicReady=true;sonicStart=-Infinity;for(const t of vapor)t.points.length=0;clearDamage();power=accel=burst=0;x=1831*75;z=1525*92.5;y=5390;speed=250;heading=bank=pitch=elapsed=index=flash=0;centerView();$('msg').textContent=''}
+function reset(){recoveryRoll=0;rollRate=pitchRate=yawRate=stall=dragAccel=0;loadG=1;leveling=false;sonicReady=true;sonicStart=-Infinity;for(const t of vapor)t.points.length=0;clearDamage();power=accel=burst=0;x=1831*75;z=1525*92.5;y=5390;speed=250;heading=bank=pitch=elapsed=index=flash=0;centerView();$('msg').textContent=''}
 reset();
 function ui(s){
  $('fleet').hidden=!['ready','crash','won'].includes(s);
@@ -1015,8 +1122,11 @@ onkeydown=e=>{
  if(!$('lobby').hidden){if(e.key==='Escape'&&!connecting)leave();return}
  if(e.key.toLowerCase()==='m'){if(!e.repeat)toggleAudio();return}
  if(match&&['p','r','escape'].includes(e.key.toLowerCase())){if(e.key.toLowerCase()==='p'&&!e.repeat)leave('Duel ended');return}
- let k=e.key.toLowerCase();if([' ','arrowleft','arrowright','arrowup','arrowdown','enter'].includes(k))e.preventDefault();if(!e.repeat){if(!loaded||swapping)return;if(k===' '&&state==='fly')pending=true;if(k==='p'||k==='escape'){if(state==='fly')ui('paused');else if(state==='paused'&&k==='p'){ui('fly');lockMouse()}}else if(state!=='fly'&&(k==='enter'||k===' ')){$('go').click();return}else if(k==='r'){reset();ui('ready')}}if(!e.repeat||k!==' '||keys[k])keys[k]=true}
+ let k=e.key.toLowerCase();
+ if(k==='f'&&state==='fly'){levelWings();return}
+ if([' ','arrowleft','arrowright','arrowup','arrowdown','enter'].includes(k))e.preventDefault();if(!e.repeat){if(!loaded||swapping)return;if(k===' '&&state==='fly')pending=true;if(k==='p'||k==='escape'){if(state==='fly')ui('paused');else if(state==='paused'&&k==='p'){ui('fly');lockMouse()}}else if(state!=='fly'&&(k==='enter'||k===' ')){$('go').click();return}else if(k==='r'){reset();ui('ready')}}if(!e.repeat||k!==' '||keys[k])keys[k]=true}
 onkeyup=e=>{keys[e.key.toLowerCase()]=false;if(e.key===' ')ownGun.held=false};onblur=()=>{keys={};pending=leftHeld=false;if(!match&&state==='fly')ui('paused')};
+$('level').onclick=levelWings;
 for(let b of document.querySelectorAll('[data-k]')){b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);keys[b.dataset.k]=true;if(b.dataset.k===' ')pending=true};b.onlostpointercapture=()=>keys[b.dataset.k]=false}
 function radar(){
  const el=$('radar');el.hidden=state!=='fly';if(el.hidden)return;
@@ -1042,7 +1152,7 @@ function advance(dt){
  trackEnemy(dt);steer(dt);drive(dt);
  x+=speed*sin(heading)*cos(pitch)*dt;z-=speed*cos(heading)*cos(pitch)*dt;y=Math.min(11500,y+speed*sin(pitch)*dt);
  if(x<260||z<260||x>179650||z>221650){
- heading=Math.atan2(90000-x,z-111000)+(cos(pitch)<0?pi:0);aimYaw=viewYaw=heading;bank=0;x=clamp(x,280,179630);z=clamp(z,280,221630);flash=2;$('msg').textContent='Returning to the range'
+ heading=Math.atan2(90000-x,z-111000)+(cos(pitch)<0?pi:0);aimYaw=viewYaw=heading;bank=rollRate=yawRate=0;x=clamp(x,280,179630);z=clamp(z,280,221630);flash=2;$('msg').textContent='Returning to the range'
  }
  sampleVapor();
  if(y<floorAt(x,z)+5){y=floorAt(x,z)+4;plane.position.set(x,y,z);wreck(plane,new T.Vector3(0,0,-speed).applyQuaternion(plane.quaternion));return}
@@ -1067,7 +1177,7 @@ function frame(now){
  if(state==='fly'&&flash<=0){
  let danger=agl<130;
  for(let n=1;n<=6;n++)danger ||= y+sin(pitch)*speed*n*.5<floorAt(x+sin(heading)*cos(pitch)*speed*n*.5,z-cos(heading)*cos(pitch)*speed*n*.5)+55;
- $('msg').textContent=danger?'↑  PULL UP':''
+ $('msg').textContent=danger?'↑  PULL UP':stall>.08?'LOW SPEED · ADD THRUST':''
  }
  $('spd').textContent=Math.round(speed*3.6);$('alt').textContent=Math.round(y).toLocaleString('en-US');
  $('agl').textContent=Math.max(0,Math.round(agl))+' M AGL';
@@ -1132,7 +1242,7 @@ faces.push([a[2]+b[2]+c[2]-(0),[a,b,c],tint(o.material.color.getHex(),.74+.34*v.
 ctx.lineWidth=1;for(let [,p,c] of faces.sort((a,b)=>b[0]-a[0])){poly(p,c);ctx.strokeStyle=c;ctx.stroke()}
 }
 return {soft:true,domElement:canvas,setPixelRatio(){},setSize(w,h){W=canvas.width=w;H=canvas.height=h},render(){
-C=cam.position;F=.5*H*zoom/Math.tan(cam.fov*pi/360);ct=cos(viewYaw);st=sin(viewYaw);cp=cos(cam.rotation.x);sp=sin(cam.rotation.x);
+C=cam.position;F=.5*H*zoom/Math.tan(cam.fov*pi/360);ct=cos(-cam.rotation.y);st=sin(-cam.rotation.y);cp=cos(cam.rotation.x);sp=sin(cam.rotation.x);
 ctx.save();ctx.translate(W/2,H/2);// Equivalent upright terrain basis with a half roll during inverted flight.
 const inverted=cp<0;
 if(inverted){ct=-ct;st=-st;cp=-cp}

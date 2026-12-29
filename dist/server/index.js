@@ -38,8 +38,8 @@ export default {async fetch(req,env){
  }
  const p=q.p;
  if(q.op!=='sync'||!Array.isArray(p)||p.length!==15||!p.slice(0,14).every(Number.isFinite)
-  ||!Array.isArray(p[14])||!p[14].length||p[14].length>12
-  ||!p[14].every(f=>Array.isArray(f)&&f.length===9&&f.every(n=>Number.isFinite(n)&&Math.abs(n)<1e10)&&f[7]>=0&&f[7]<=400)
+  ||![0,1,2].includes(p[9])||!Array.isArray(p[14])||!p[14].length||p[14].length>12
+  ||!p[14].every(f=>Array.isArray(f)&&f.length===9&&f.every(n=>Number.isFinite(n)&&Math.abs(n)<1e10)&&f[7]>=0&&f[7]<=690)
   ||!p.slice(11,14).every(n=>Number.isInteger(n)&&n>=0&&n<=100)
   ||p[8]!==p[11]+p[12]+p[13]||p[8]>100)return fail('Refresh to update the game');
  const hits=p[8];

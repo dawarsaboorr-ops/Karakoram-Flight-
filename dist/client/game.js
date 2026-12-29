@@ -8,6 +8,100 @@ scene.add(sky);
 const plane=new T.Group;
 scene.add(plane);
 let loaded=false,plume;
+// Speed targets are nominal Mach limits. Handling and thrust are arcade tuning.
+const planes=[
+ {id:'jf17',label:'JF-17 Thunder',role:'Quick roll',mach:1.6,roll:4.6,turn:.385,pull:.91,boost:42,size:1,jet:[0,-.065,6.65],tip:[4.57,-.21,3.54],gun:[3.14,.25,-1.4]},
+ {id:'j10',label:'J-10C',role:'Tight turns',mach:1.8,roll:4.18,turn:.45,pull:1.04,boost:47,size:1.12,jet:[0,.05,7.28],tip:[4.79,-.49,4.38],gun:[2.55,-.33,-1.09]},
+ {id:'su57',label:'Su-57 Felon',role:'Twin engines',mach:2,roll:3.6,turn:.404,pull:1.12,boost:54,size:1.46,jet:[1.31,-.02,8.1],tip:[6.99,-.1,5.08],gun:[3.68,.02,-1.15]}
+];
+let selected=0,craft=planes[0],pod,second,swapping=false;
+const hangar=new Map();
+async function loadPacked(spec,lite){
+ const res=await fetch(spec.id+(lite?'-lite':'')+'.bin');
+ if(!res.ok)throw Error('Model unavailable');
+ const buf=await res.arrayBuffer(),group=new T.Group(),images=[];
+ let offset=0;
+ function take(type,n){const start=offset;offset+=n*type.BYTES_PER_ELEMENT;return new type(buf.slice(start,offset))}
+ const parts=JSON.parse(new TextDecoder().decode(take(Uint8Array,take(Uint32Array,1)[0])));
+ for(const [count,size,bytes,color,glass] of parts){
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.BufferAttribute(Float32Array.from(take(Int16Array,count*3),v=>v/2500),3));
+  if(!lite){
+   g.setAttribute('uv',new T.BufferAttribute(Float32Array.from(take(Int16Array,count*2),v=>v/9000),2));
+   g.setAttribute('normal',new T.BufferAttribute(take(Int8Array,count*3),3,true))
+  }
+  g.setIndex(new T.BufferAttribute(take(count<65536?Uint16Array:Uint32Array,size),1));
+  if(lite)g.computeVertexNormals();
+  const material=new T.MeshPhongMaterial({color:bytes?0xffffff:color,side:T.DoubleSide,transparent:glass,opacity:glass?.63:1,shininess:glass?90:23,specular:glass?0xc9e9ff:0x31363c});
+  if(bytes){
+   const url=URL.createObjectURL(new Blob([take(Uint8Array,bytes)],{type:'image/jpeg'}));
+   images.push(new T.TextureLoader().loadAsync(url).then(map=>{
+    map.colorSpace=T.SRGBColorSpace;map.flipY=false;map.wrapS=map.wrapT=T.RepeatWrapping;
+    map.anisotropy=Math.min(4,ren.capabilities.getMaxAnisotropy());material.map=map
+   }).finally(()=>URL.revokeObjectURL(url)))
+  }
+  group.add(new T.Mesh(g,material))
+ }
+ await Promise.all(images);return group
+}
+function airframe(id,lite=!!ren.soft){
+ const key=id+':'+lite;
+ if(!hangar.has(key)){
+  const g=new T.Group();
+  const promise=id===0?loadJet(g,lite).then(()=>g):loadPacked(planes[id],lite);
+  hangar.set(key,promise.catch(e=>{hangar.delete(key);throw e}))
+ }
+ return hangar.get(key)
+}
+function fitAirframe(group){
+ plane.clear();
+ for(const part of group.children){
+  const mesh=part.clone();mesh.castShadow=!mesh.material.transparent;mesh.receiveShadow=true;plane.add(mesh)
+ }
+ if(ren.soft)return;
+ const span=10*craft.size;
+ Object.assign(sun.shadow.camera,{left:-span,right:span,top:span,bottom:-span});
+ sun.shadow.camera.updateProjectionMatrix();
+ const [dx,dy,dz]=craft.jet,[gx,gy,gz]=craft.gun;
+ plume.position.set(dx,dy,dz);second.position.set(-dx,dy,dz);
+ pod.position.set(gx,gy-.19,gz+2.26);
+ plane.add(plume,pod);if(dx)plane.add(second)
+}
+function badge(){
+ planes.forEach((p,i)=>$(p.id).setAttribute('aria-pressed',String(selected===i)));
+ $('spec').textContent=craft.role+'   ·   Mach '+craft.mach.toFixed(1)
+}
+async function choose(id){
+ if(swapping||!loaded||match||state==='fly'||state==='paused'||state==='wreck')return;
+ swapping=true;$('go').disabled=$('online').disabled=$('mode').disabled=true;
+ $('spec').textContent='Loading '+planes[id].label+'…';
+ try{
+  const group=await airframe(id);
+  selected=id;craft=planes[id];fitAirframe(group);badge();reset();ui('ready');frame.cache=null
+ }catch(e){console.error(e);$('spec').textContent='Load failed · Select again'}
+ finally{swapping=false;$('go').disabled=$('online').disabled=$('mode').disabled=false}
+}
+planes.forEach((spec,i)=>$(spec.id).onclick=()=>choose(i));
+async function opponent(m,id){
+ if(m.aircraft===id)return;
+ m.aircraft=id;
+ try{
+  const far=await airframe(id,true);
+  if(match!==m)return;
+  scene.remove(rival);
+  rival=ren.soft?far.clone():new T.LOD();
+  if(!ren.soft)rival.addLevel(far.clone(),0);
+  rival.visible=false;scene.add(rival);
+  if(!ren.soft){
+   const near=await airframe(id,false);
+   if(match!==m)return;
+   const lod=new T.LOD();lod.addLevel(near.clone(),0);lod.addLevel(far.clone(),260,.12);
+   lod.position.copy(rival.position);lod.quaternion.copy(rival.quaternion);lod.visible=rival.visible;
+   scene.remove(rival);rival=lod;scene.add(rival)
+  }
+ }catch(e){console.warn('Rival detail unavailable',e);if(!rival.children.length)leave('Unable to load the rival jet · Please retry')}
+}
+
 async function loadJet(model=plane,lite=ren.soft){
  const names=["jf_17_c.jpg", "jf_17_interior_c.jpg", "jf_17_inside_c.jpg", null, null, null, null, "ch_lgb_ls_6_500_c.jpg", null, "jf_17_pylon2_c.jpg", "jf_17_pylon1_c.jpg", "jf_17_pylon3_c.jpg", null, "headlight_glass_c.jpg", "tr_aselpod_pod_c.jpg", null, null], loader=new T.TextureLoader();
  const [buf,maps]=await Promise.all([fetch(lite?'lite.bin':'thunder.bin').then(r=>{if(!r.ok)throw Error(r.status);return r.arrayBuffer()}),Promise.all(names.map(n=>!lite&&n?loader.loadAsync(n):null))]);
@@ -23,16 +117,16 @@ async function loadJet(model=plane,lite=ren.soft){
  const material=new T.MeshPhongMaterial({map,color,side:T.DoubleSide,specular:glass?0xffffff:0x333133,shininess:glass?75:25,transparent:glass,opacity:glass?.65:1});
  const mesh=new T.Mesh(g,material);mesh.castShadow=model===plane&&!glass;mesh.receiveShadow=model===plane;model.add(mesh)
  });
- if(model===plane){installFX();installWeather()}
+ 
 }
 let power=0,accel=0,burst=0,spin=0,turret,barrels,fireball;
 function drive(dt){
  const pushing=keys.w&&!keys.s;
  power=clamp(power+dt*(pushing?.15:-1.45),0,1);
  const drag=.00012*(speed*speed-250*250);
- const force=keys.s?-32:pushing?(6+power*42)*(1-.48*damagePart(2)):0;
+ const force=keys.s?-32:pushing?(6+power*craft.boost)*(1-.48*damagePart(2)):0;
  const previous=speed;
- speed=clamp(speed+(force-drag)*dt,140,395);
+ speed=clamp(speed+(force-drag-8*sin(pitch))*dt,140,craft.mach*soundSpeed());
  accel=(speed-previous)/dt;
  gun(dt)
 }
@@ -56,7 +150,7 @@ function installFX(){
  const m=new T.Mesh(new T.CylinderGeometry(r,r,len,12).rotateX(pi/2),new T.MeshPhongMaterial({color,shininess:55}));
  m.position.z=z;parent.add(m);return m
  }
- const pod=new T.Group();plane.add(pod);pod.position.set(3.14,.06,.86);
+ second=plume.clone();pod=new T.Group();plane.add(pod);pod.position.set(3.14,.06,.86);
  tube(pod,.22,1.05,.15,0x475664);
  turret=new T.Group();pod.add(turret);turret.position.y=.19;
  tube(turret,.225,.64,-.23,0x243541);
@@ -73,12 +167,12 @@ function animateFX(){
  const firing=state==='fly'&&burst>0,beat=burst*9%1;
  $('thrust').hidden=state!=='fly';
  $('fill').style.width=(power*100)+'%';
- $('power').textContent=keys.s?'BRAKE':keys.w?(speed>=395?'MAX SPEED':'THRUST '+Math.round(power*100)+'%'):speed>251?'COAST':'CRUISE';
+ $('power').textContent=keys.s?'BRAKE':keys.w?(speed>=craft.mach*soundSpeed()-.1?'MAX SPEED':'THRUST '+Math.round(power*100)+'%'):speed>251?'COAST':'CRUISE';
  $('delta').textContent=(accel>0?'+':'')+accel.toFixed(1)+' m/s²';
  if(ren.soft)return;
- plume.visible=power>0;
+ second.visible=plume.visible=power>0;
  plume.scale.z=(.95+4.35*power)*(1+.04*sin(elapsed*81));
- plume.material.uniforms.phase.value=elapsed;plume.material.uniforms.heat.value=power;
+ second.scale.copy(plume.scale);plume.material.uniforms.phase.value=elapsed;plume.material.uniforms.heat.value=power;
  barrels.rotation.z=spin;barrels.position.z=firing?.17*(1-beat):0;
  turret.rotation.y=0;
  fireball.visible=firing&&flare>.035;fireball.scale.set(.46,.46,1.12).multiplyScalar(1.08-beat);
@@ -286,7 +380,7 @@ document.onmousemove=e=>{
  }
  if(!mouseAim){aimYaw=heading;aimPitch=pitch;mouseAim=true}
  aimYaw=heading+clamp(wrap(aimYaw-heading)+dx*.0023/zoom,-1.18,1.18);
- aimPitch=clamp(aimPitch-dy*.0023/zoom,-.93,.93)
+ aimPitch=pitch+clamp(aimPitch-pitch-dy*.0023/zoom,-1.18,1.18)
 };
 document.addEventListener('wheel',e=>{
  if(state!=='fly')return;
@@ -298,10 +392,12 @@ function steer(dt){
  const rudder=+!!keys.e-!!keys.q;
  const err=wrap(aimYaw-heading);
  const desired=roll?roll*1.08:mouseAim&&!rudder?clamp(err*4.1,-1.12,1.12):0;
- bank+=(desired-bank)*dt*4.6*(1-.45*damagePart(0));
- const target=nose?nose*.84:mouseAim?aimPitch:0;
- pitch+=(target-pitch)*dt*3.4*(1-.42*damagePart(1));
- heading+=(bank*.385*(1-.2*damagePart(0))+rudder*.32+(mouseAim&&!roll&&!rudder?clamp(err*.97,-.14,.14):0))*dt;
+ bank+=(desired-bank)*dt*craft.roll*(1-.45*damagePart(0));
+ // Keep pitch continuous through both poles and retain attitude on release.
+ const authority=craft.pull*clamp(305/speed,.60,1.08)*(1-.42*damagePart(1));
+ const demand=nose|| (mouseAim?clamp((aimPitch-pitch)*3.4/authority,-1,1):0);
+ pitch+=demand*authority*dt;
+ heading+=(bank*craft.turn*(1-.2*damagePart(0))+rudder*.32+(mouseAim&&!roll&&!rudder?clamp(err*.97,-.14,.14):0))*dt;
  if(roll||rudder||!mouseAim)aimYaw=heading;
  if(nose||!mouseAim)aimPitch=pitch
 }
@@ -309,18 +405,18 @@ function chase(dt){
  const blend=1-Math.exp(-dt*10);
  if(!keys.c){orbit*=1-blend;elevation*=1-blend}
  const yaw=heading+orbit+(keys.c?0:clamp(wrap(aimYaw-heading)*.70,-.48,.48));
- const tilt=clamp(pitch+elevation+(keys.c?0:clamp((aimPitch-pitch)*.68,-.33,.33)),-1.14,1.28);
+ const tilt=pitch+elevation+(keys.c?0:clamp((aimPitch-pitch)*.68,-.33,.33));
  viewYaw+=wrap(yaw-viewYaw)*blend;viewPitch+=(tilt-viewPitch)*blend;
  zoom+=(zoomGoal-zoom)*blend;
  cam.zoom=zoom;cam.updateProjectionMatrix();
- const back=Math.max(24+power*2,14/cam.aspect)*zoom;
+ const back=Math.max(24+power*2,14/cam.aspect)*zoom*craft.size;
  cam.position.set(0,.315*back/zoom,back).applyEuler(new T.Euler(viewPitch,-viewYaw,0,'YXZ')).add(plane.position);
  cam.position.y=Math.max(cam.position.y,floorAt(cam.position.x,cam.position.z)+2);
  cam.rotation.set(viewPitch-.165/zoom,-viewYaw,-bank*.12,'YXZ')
 }
-function gunRay(a=x,b=y,c=z,h=heading,t=pitch,k=bank,airspeed=speed){
+function gunRay(a=x,b=y,c=z,h=heading,t=pitch,k=bank,airspeed=speed,spec=craft){
  const rot=new T.Euler(t,-h,-k,'YXZ');
- const pos=new T.Vector3(3.14,.25,-1.4).applyEuler(rot).add(new T.Vector3(a,b,c));
+ const pos=new T.Vector3(...spec.gun).applyEuler(rot).add(new T.Vector3(a,b,c));
  const dir=new T.Vector3(0,0,-1).applyEuler(rot);
  return {pos,dir,velocity:airspeed+640}
 }
@@ -398,7 +494,7 @@ function sight(){
   pen.fillStyle=g;pen.fillRect(p[0]-r,p[1]-r,2*r,2*r)
  }
  pen.save();pen.lineCap='round';
- const muzzle=screen(plane.localToWorld(new T.Vector3(3.14,.25,-1.4)));
+ const muzzle=screen(plane.localToWorld(new T.Vector3(...craft.gun)));
  for(const r of rounds){
   const a=screen(r.pos),b=screen(r.pos.clone().addScaledVector(r.dir,-Math.min(46,r.age*r.velocity)));
   if(!a||!b)continue;
@@ -454,7 +550,7 @@ function record(m,force=false){
 }
 function pose(){
  const m=match;record(m,true);
- return [x,y,z,heading,pitch,bank,speed,serial,m.hits,0,m.life,...m.damage,m.trail]
+ return [x,y,z,heading,pitch,bank,speed,serial,m.hits,selected,m.life,...m.damage,m.trail]
 }
 function ingest(m,p,now){
  const list=p[14];if(!list?.length)return;
@@ -504,7 +600,7 @@ function playback(m,dt,now){
  }else{
   // Advance continuously, then blend out packet errors at a bounded speed.
   const move=pos.sub(m.enemy);
-  const bound=Math.min(495,mix(7)*1.26+18)*dt;
+  const bound=Math.min(880,mix(7)*1.26+18)*dt;
   move.multiplyScalar(smooth).clampLength(0,bound);
   m.enemy.add(move);
   m.yaw+=clamp(wrap(h-m.yaw)*smooth,-1.25*dt,1.25*dt);m.pitch+=clamp((t-m.pitch)*smooth,-4*dt,4*dt);m.roll+=clamp((k-m.roll)*smooth,-7*dt,7*dt)
@@ -512,7 +608,7 @@ function playback(m,dt,now){
  m.seen=true;rival.position.copy(m.enemy);rival.rotation.set(m.pitch,-m.yaw,-m.roll,'YXZ');rival.visible=true;
  const count=(f>=1?b:a)[8];
  if(count>m.shots){
-  const ray=gunRay(...m.enemy.toArray(),m.yaw,m.pitch,m.roll,mix(7));
+  const ray=gunRay(...m.enemy.toArray(),m.yaw,m.pitch,m.roll,mix(7),planes[m.aircraft]||craft);
   const distance=Math.hypot(m.enemy.x-x,m.enemy.y-y,m.enemy.z-z);
   const side=((m.enemy.x-x)*cos(heading)+(m.enemy.z-z)*sin(heading))/Math.max(1,distance);
   if(distance<3500){
@@ -558,14 +654,14 @@ function leave(note=''){
  if(old&&!old.finished)fetch('/duel',{method:'POST',headers:{'Content-Type':'application/json'},keepalive:true,body:JSON.stringify({...old.seat,op:'leave'})}).catch(()=>{});
  if(rival)rival.visible=false;
  if(old){free=soloMode;reset();ui('ready')}
- $('lobby').hidden=true;$('launch').hidden=false;$('pause').setAttribute('aria-label','Pause');
+ $('lobby').hidden=true;$('fleet').hidden=false;$('launch').hidden=false;$('pause').setAttribute('aria-label','Pause');
  $('controls').textContent=soloHint;
  if(note){$('summary').textContent=note;$('summary').hidden=false}
 }
 const soloHint=$('controls').textContent;
 $('online').onclick=()=>{
  if(!loaded)return;
- $('summary').hidden=true;$('lobby').hidden=false;$('launch').hidden=true;
+ $('summary').hidden=true;$('lobby').hidden=false;$('fleet').hidden=true;$('launch').hidden=true;
  $('choices').hidden=false;$('roomId').textContent='';$('info').textContent='Play the next available pilot or invite a friend. 100 integrity each. Aim at the gold lead circle and fire in short bursts.';
  $('back').textContent='Back'
 };
@@ -585,17 +681,7 @@ async function connect(op){
  const seat=await rpc({op,code:$('room').value.trim()});
  soloMode=free;free=true;
  match={...initNet(),seat,slot:seat.slot,hits:0,scores:[0,0],active:false,remote:null,last:performance.now(),enemy:new T.Vector3(),seen:false,shots:0};
- if(!rival){
-  const near=new T.Group();
-  for(const m of plane.children)if(m.isMesh&&m!==plume)near.add(m.clone());
-  if(ren.soft)rival=near;
-  else{
-   rival=new T.LOD();rival.addLevel(near,0);
-   const far=new T.Group();
-   loadJet(far,true).then(()=>rival.addLevel(far,260,.12)).catch(()=>console.warn('Using full detail for rival'))
-  }
-  scene.add(rival)
- }
+ if(rival)scene.remove(rival);rival=new T.Group();scene.add(rival)
  rival.visible=false;spawn();
  $('roomId').textContent=op==='quick'?'QUICK MATCH':seat.code;
  $('info').textContent=op==='quick'?'Searching for another pilot… Keep this tab open.':'Share this code with the other pilot.';
@@ -622,10 +708,10 @@ async function sync(m){
  wreck(won?rival:plane,won?m.velocity:new T.Vector3(0,0,-speed).applyQuaternion(plane.quaternion),(data.winner===m.slot?'Victory':'Defeat')+'   ·   '+data.scores[m.slot]+' damage dealt');return}
  if(data.scores[1-m.slot]>m.scores[1-m.slot]){flash=.6;$('msg').textContent='Hit taken'}
  m.scores=data.scores;
- if(data.peer)ingest(m,data.peer,now);
+ if(data.peer){opponent(m,data.peer[9]);ingest(m,data.peer,now)}
  if(!m.active&&data.wait!==null){
  $('info').textContent='100 integrity   ·   Launch in '+Math.max(0,Math.ceil(data.wait/1000));
- if(data.wait<=0&&m.remote){
+ if(data.wait<=0&&m.remote&&rival.children.length){
  m.active=true;m.lastArrival=performance.now();m.offset=m.lastArrival-m.lastStamp;$('lobby').hidden=true;ui('fly');
  $('pause').setAttribute('aria-label','Leave duel');
  $('controls').textContent='Left-click to fire   ·   Move mouse to steer   ·   C to look   ·   M to mute   ·   P to leave';
@@ -690,7 +776,8 @@ function sampleVapor(){
  for(let i=0;i<4;i++){
   const t=vapor[i],p=t.points;
   if(i>=2&&(!match?.seen||!rival?.visible)){p.length=0;continue}
-  const pos=new T.Vector3(4.57*t.side,-.21,3.54);
+  const tip=(i<2?craft:(planes[match.aircraft]||craft)).tip;
+  const pos=new T.Vector3(tip[0]*t.side,tip[1],tip[2]);
   if(i<2)pos.applyEuler(rot).add(new T.Vector3(x,y+.065*sin(performance.now()*.002),z));
   else pos.applyQuaternion(rival.quaternion).add(rival.position);
   if(p.length&&p[0].pos.distanceToSquared(pos)>2500)p.length=0;
@@ -725,9 +812,10 @@ function updateVapor(){
 const drift=18, blurFlow={value:new T.Vector3()},weather=[],bits=[];
 let crashTime=0,endDuel='',shake=0,smokeMap,shard;
 // Standard-atmosphere approximation up to the game's 11.5 km ceiling.
-function machNumber(){
+function machNumber(){return speed/soundSpeed()}
+function soundSpeed(){
  const kelvin=288.15-.0065*clamp(y,0,11000);
- return speed/Math.sqrt(1.4*287.05*kelvin)
+ return Math.sqrt(1.4*287.05*kelvin)
 }
 let sonicReady=true,sonicStart=-Infinity;
 const halo=[];
@@ -762,10 +850,10 @@ function updateHalo(){
   if(!active){p.alpha=0;continue}
   const {layer,a,pos}=p;
   const spread=1-layer*.31;
-  const radius=(.8+4.6*rise*rise+6.8*Math.sqrt(blast))*spread*(1+.035*sin(7*a+age*11));
-  const depth=-3+spread*(3.1+3.2*rise+blast*9)+.32*cos(5*a);
+  const radius=craft.size*(.8+4.6*rise*rise+6.8*Math.sqrt(blast))*spread*(1+.035*sin(7*a+age*11));
+  const depth=-3*craft.size+spread*craft.size*(3.1+3.2*rise+blast*9)+.32*cos(5*a);
   pos.set(cos(a)*radius,sin(a)*radius,depth).applyQuaternion(plane.quaternion).add(plane.position);
-  p.size=(1.2+2.55*rise+3*blast)*(.76+.24*spread)*(1+.15*sin(a*13));
+  p.size=craft.size*(1.2+2.55*rise+3*blast)*(.76+.24*spread)*(1+.15*sin(a*13));
   p.alpha=(.18+.49*rise)*rise*(1-blast)**2*(1-.24*layer);
   if(p.mesh){
    p.mesh.position.copy(pos);p.mesh.scale.setScalar(p.size);p.mesh.material.opacity=p.alpha
@@ -837,7 +925,8 @@ function clearDamage(){
 }
 function breakup(model,part,velocity,explosion=false,side=1){
  const random=()=>Math.random()-.5;
- const origin=new T.Vector3(part===0?side*4:0,0,part===1?5:part===2?2:0).applyQuaternion(model.quaternion).add(model.position);
+ const spec=model===plane?craft:planes[match?.aircraft]||craft;
+ const origin=new T.Vector3(part===0?side*spec.tip[0]*.88:0,0,part===1?spec.jet[2]*.8:part===2?spec.jet[2]*.45:0).applyQuaternion(model.quaternion).add(model.position);
  for(let i=0;i<(explosion?49:9);i++){
   if(bits.length>=96)removeBit(0);
   const smoke=i<(explosion?13:2),fire=i<(explosion?6:1),hot=!smoke&&i%3===0;
@@ -904,6 +993,7 @@ function crashView(dt){
 function reset(){sonicReady=true;sonicStart=-Infinity;for(const t of vapor)t.points.length=0;clearDamage();power=accel=burst=spin=0;x=1831*75;z=1525*92.5;y=5390;speed=250;heading=bank=pitch=elapsed=index=flash=0;centerView();$('msg').textContent=''}
 reset();
 function ui(s){
+ $('fleet').hidden=!['ready','crash','won'].includes(s);
  state=s;$('status').hidden=!(match?.active&&s==='fly');$('online').hidden=s==='paused';$('summary').hidden=true;
  $('pause').className=match?'exit':'';let fly=s==='fly';$('launch').hidden=fly;$('pause').hidden=!fly;$('touch').hidden=!touch||!fly;$('controls').hidden=touch||!fly;
  $('go').textContent=({ready:'Start flight',paused:'Resume',won:'Fly again',crash:'Retry flight'}[s])+'   →';
@@ -921,14 +1011,14 @@ onkeydown=e=>{
  if(!$('lobby').hidden){if(e.key==='Escape'&&!connecting)leave();return}
  if(e.key.toLowerCase()==='m'){if(!e.repeat)toggleAudio();return}
  if(match&&['p','r','escape'].includes(e.key.toLowerCase())){if(e.key.toLowerCase()==='p'&&!e.repeat)leave('Duel ended');return}
- let k=e.key.toLowerCase();if([' ','arrowleft','arrowright','arrowup','arrowdown','enter'].includes(k))e.preventDefault();if(!e.repeat){if(!loaded)return;if(k===' '&&state==='fly')pending=true;if(k==='p'||k==='escape'){if(state==='fly')ui('paused');else if(state==='paused'&&k==='p'){ui('fly');lockMouse()}}else if(state!=='fly'&&(k==='enter'||k===' ')){$('go').click();return}else if(k==='r'){reset();ui('ready')}}if(!e.repeat||k!==' '||keys[k])keys[k]=true}
+ let k=e.key.toLowerCase();if([' ','arrowleft','arrowright','arrowup','arrowdown','enter'].includes(k))e.preventDefault();if(!e.repeat){if(!loaded||swapping)return;if(k===' '&&state==='fly')pending=true;if(k==='p'||k==='escape'){if(state==='fly')ui('paused');else if(state==='paused'&&k==='p'){ui('fly');lockMouse()}}else if(state!=='fly'&&(k==='enter'||k===' ')){$('go').click();return}else if(k==='r'){reset();ui('ready')}}if(!e.repeat||k!==' '||keys[k])keys[k]=true}
 onkeyup=e=>{keys[e.key.toLowerCase()]=false;if(e.key===' ')ownGun.held=false};onblur=()=>{keys={};pending=leftHeld=false;if(!match&&state==='fly')ui('paused')};
 for(let b of document.querySelectorAll('[data-k]')){b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);keys[b.dataset.k]=true;if(b.dataset.k===' ')pending=true};b.onlostpointercapture=()=>keys[b.dataset.k]=false}
 function radar(){
  const el=$('radar');el.hidden=state!=='fly';if(el.hidden)return;
  const c=el.getContext('2d'),k=110/7800;
  c.save();c.translate(110,110);c.fillStyle='#102b40';c.fillRect(-110,-110,220,220);
- c.rotate(-heading);c.globalAlpha=.67;
+ const course=heading+(cos(pitch)<0?pi:0);c.rotate(-course);c.globalAlpha=.67;
  c.drawImage(atlas,-x*k,-z*k,180000*k,222000*k);c.globalAlpha=1;
  c.strokeStyle='#ffffff50';c.beginPath();c.arc(0,0,54,0,pi*2);c.stroke();
  c.fillStyle='#fff';c.font='bold 17px Arial';c.textAlign='center';c.fillText('N',0,-85);
@@ -940,7 +1030,7 @@ function radar(){
   let u=(match.enemy.x-x)*k,v=(match.enemy.z-z)*k,f=Math.max(1,Math.hypot(u,v)/99);
   c.fillStyle='#ff4f3a';c.beginPath();c.arc(u/f,v/f,8,0,pi*2);c.fill()
  }
- c.rotate(heading);c.beginPath();c.moveTo(0,-15);c.lineTo(10,11);c.lineTo(0,6);c.lineTo(-10,11);c.closePath();c.strokeStyle='#14354b';c.lineWidth=2;c.stroke();c.fillStyle='#fff';c.fill();c.restore()
+ c.rotate(course);c.beginPath();c.moveTo(0,-15);c.lineTo(10,11);c.lineTo(0,6);c.lineTo(-10,11);c.closePath();c.strokeStyle='#14354b';c.lineWidth=2;c.stroke();c.fillStyle='#fff';c.fill();c.restore()
 }
 let last=0,slow=0;
 function advance(dt){
@@ -948,7 +1038,7 @@ function advance(dt){
  trackEnemy(dt);steer(dt);drive(dt);
  x+=speed*sin(heading)*cos(pitch)*dt;z-=speed*cos(heading)*cos(pitch)*dt;y=Math.min(11500,y+speed*sin(pitch)*dt);
  if(x<260||z<260||x>179650||z>221650){
- heading=Math.atan2(90000-x,z-111000);aimYaw=viewYaw=heading;bank=0;x=clamp(x,280,179630);z=clamp(z,280,221630);flash=2;$('msg').textContent='Returning to the range'
+ heading=Math.atan2(90000-x,z-111000)+(cos(pitch)<0?pi:0);aimYaw=viewYaw=heading;bank=0;x=clamp(x,280,179630);z=clamp(z,280,221630);flash=2;$('msg').textContent='Returning to the range'
  }
  sampleVapor();
  if(y<floorAt(x,z)+5){y=floorAt(x,z)+4;plane.position.set(x,y,z);wreck(plane,new T.Vector3(0,0,-speed).applyQuaternion(plane.quaternion));return}
@@ -969,7 +1059,7 @@ function frame(now){
  if(!ren.soft&&delta>.044&&quality>.8){if(++slow>32){quality-=.2;slow=0;resize()}}else slow=Math.max(0,slow-1);
  for(let t=Math.min(.16,delta);t>0&&state==='fly';t-=.016)advance(Math.min(.016,t))
  }
- const agl=y-floorAt(x,z),crs=((Math.round(heading*180/pi)%360)+360)%360;
+ const agl=y-floorAt(x,z),crs=((Math.round((heading+(cos(pitch)<0?pi:0))*180/pi)%360)+360)%360;
  if(state==='fly'&&flash<=0){
  let danger=agl<130;
  for(let n=1;n<=6;n++)danger ||= y+sin(pitch)*speed*n*.5<floorAt(x+sin(heading)*cos(pitch)*speed*n*.5,z-cos(heading)*cos(pitch)*speed*n*.5)+55;
@@ -989,14 +1079,14 @@ function frame(now){
  $('status').style.color=m.jam||warnings.length?'#ffaf84':'#c4eeff';
  if(m.stale)$('msg').textContent='Signal lost · Reconnecting…'
  }else if(state==='ready'){
- $('tag').textContent='JF-17 THUNDER   /   '+(free?'FREE FLIGHT':'12 GATES');
+ $('tag').textContent=craft.label.toUpperCase()+'   /   '+(free?'FREE FLIGHT':'12 GATES');
  $('label').textContent=free?'Explore the Karakoram':'K2 ascent'
  }else if(index===path.length){$('label').textContent='K2 ascent';$('tag').textContent='12 / 12  ·  COMPLETE'}
  else if(free){
  $('tag').textContent='FREE FLIGHT   /   '+Math.floor(elapsed/60)+':'+String(Math.floor(elapsed%60)).padStart(2,'0');
  $('label').textContent=(37-z/111000).toFixed(3)+'° N    '+(75+x/90000).toFixed(3)+'° E'
  }else{
- let [a,b,h,name]=path[index],angle=Math.atan2(a-x,z-b)-heading,turn=Math.atan2(sin(angle),cos(angle));
+ let [a,b,h,name]=path[index],angle=Math.atan2(a-x,z-b)-heading-(cos(pitch)<0?pi:0),turn=Math.atan2(sin(angle),cos(angle));
  ring.position.set(a,h,b);ring.rotation.y=Math.atan2(x-a,z-b);
  $('tag').textContent=(index+1)+' / 12   ·   '+(Math.hypot(a-x,b-z,h-y)/1000).toFixed(2)+' KM';
  $('label').textContent=(turn<-.1?'◀  ':'')+name+(turn>.1?'  ▶':'')+(abs(h-y)>120?(h>y?'  ↑':'  ↓'):'')
@@ -1006,7 +1096,7 @@ function frame(now){
  animateFX();
  chase(Math.min(.16,delta));
  if(state==='ready'&&!ren.soft){
- const back=Math.max(22,13/cam.aspect),angle=.77+.18*sin(now*.0003);
+ const back=Math.max(22,13/cam.aspect)*craft.size,angle=.77+.18*sin(now*.0003);
  cam.position.set(x+back*.82*sin(angle),y+.27*back,z+back*.82*cos(angle));cam.lookAt(x,y+.05*back,z)
  }
  const fxDt=Math.min(.15,Math.max(0,delta));
@@ -1016,7 +1106,7 @@ function frame(now){
  updateHalo();updateVapor();air(fxDt);sky.position.copy(cam.position);updateTiles();radar();ren.render(scene,cam);sight()
 }
 $('go').disabled=$('mode').disabled=true;$('go').textContent='Loading terrain…';
-Promise.all([loadJet(),loadRange()]).then(()=>{loaded=true;ui('ready');$('online').disabled=$('go').disabled=$('mode').disabled=false;requestAnimationFrame(frame)}).catch(err=>{console.error(err);$('go').textContent='Retry loading';$('go').disabled=false;$('go').onclick=()=>location.reload()});
+Promise.all([airframe(0),loadRange()]).then(([group])=>{installFX();installWeather();fitAirframe(group);badge();loaded=true;ui('ready');$('online').disabled=$('go').disabled=$('mode').disabled=false;requestAnimationFrame(frame)}).catch(err=>{console.error(err);$('go').textContent='Retry loading';$('go').disabled=false;$('go').onclick=()=>location.reload()});
 function software(){
 const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d'),list=[];
 let W,H,F,M,rot,cp,sp,ct,st,C,fade;
@@ -1039,8 +1129,11 @@ ctx.lineWidth=1;for(let [,p,c] of faces.sort((a,b)=>b[0]-a[0])){poly(p,c);ctx.st
 }
 return {soft:true,domElement:canvas,setPixelRatio(){},setSize(w,h){W=canvas.width=w;H=canvas.height=h},render(){
 C=cam.position;F=.5*H*zoom/Math.tan(cam.fov*pi/360);ct=cos(viewYaw);st=sin(viewYaw);cp=cos(cam.rotation.x);sp=sin(cam.rotation.x);
-ctx.save();ctx.translate(W/2,H/2);ctx.rotate(cam.rotation.z);
-let horizon=F*sp/cp,L=W+H;
+ctx.save();ctx.translate(W/2,H/2);// Equivalent upright terrain basis with a half roll during inverted flight.
+const inverted=cp<0;
+if(inverted){ct=-ct;st=-st;cp=-cp}
+cp=Math.max(.0001,cp);ctx.rotate(cam.rotation.z+(inverted?pi:0));
+let L=W+H,horizon=clamp(F*sp/cp,-L,L);
 let grad=ctx.createLinearGradient(0,horizon-H*.39,0,horizon);grad.addColorStop(0,'#305e89');grad.addColorStop(.55,'#92bad4');grad.addColorStop(1,'#cad7df');ctx.fillStyle=grad;ctx.fillRect(-L,-L,L*2,L*2);
 let s=project(C.x+340,C.y+135,C.z-1000);if(s[2]>1){let glow=ctx.createRadialGradient(s[0],s[1],0,s[0],s[1],H*.3);glow.addColorStop(0,'#fff9bf');glow.addColorStop(1,'#ffc28500');oval(...s.slice(0,2),H*.3,H*.3,glow);oval(s[0],s[1],F*.042,F*.042,'#fffedc')}
 grad=ctx.createLinearGradient(0,horizon,0,horizon+H*.46);grad.addColorStop(0,'#ffd4a3');grad.addColorStop(.7,'#b9c7cd');grad.addColorStop(1,'#889baf');ctx.fillStyle=grad;ctx.fillRect(-L,horizon,L*2,L);
@@ -1105,13 +1198,16 @@ function effects2D(){
  function line(a,b,color,width){ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke()}
  ctx.save();ctx.lineCap='round';
  if(power>0){
- let a=point(0,-.065,6.65),b=point(0,-.065,7.6+4.35*power+.1*sin(elapsed*81));
- for(let [w,c] of [[1.45,'#207aff55'],[.89,'#1e72ff'],[.43,'#60dbff'],[.16,'#e1ffff']])line(a,b,c,w*F/a[2])
- }
+ const [dx,dy,dz]=craft.jet;
+ for(const side of dx?[-1,1]:[1]){
+  let a=point(dx*side,dy,dz),b=point(dx*side,dy,dz+.95+4.35*power+.1*sin(elapsed*81));
+  for(let [w,c] of [[1.45,'#207aff55'],[.89,'#1e72ff'],[.43,'#60dbff'],[.16,'#e1ffff']])line(a,b,c,w*F/a[2])
+ }}
  const beat=burst*9%1,firing=state==='fly'&&burst>0;
- const muzzle=point(3.14,.25,-1.4+(firing?.18*(1-beat):0));
- line(point(3.14,.1,1.4),point(3.14,.25,.4),'#364652',.45*F/muzzle[2]);
- line(point(3.14,.25,.4),muzzle,'#1f2938',.22*F/muzzle[2]);
+ const [gx,gy,gz]=craft.gun;
+ const muzzle=point(gx,gy,gz+(firing?.18*(1-beat):0));
+ line(point(gx,gy-.15,gz+2.8),point(gx,gy,gz+1.8),'#364652',.45*F/muzzle[2]);
+ line(point(gx,gy,gz+1.8),muzzle,'#1f2938',.22*F/muzzle[2]);
  if(firing){
  if(beat<.52)oval(muzzle[0],muzzle[1],.47*F/muzzle[2],.47*F/muzzle[2],'#ffda74');
 

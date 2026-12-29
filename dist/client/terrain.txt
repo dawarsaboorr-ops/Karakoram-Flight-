@@ -22,3 +22,11 @@ Automatic fire — Dragon Studio, Machine Gun SFX 631486
 Trimmed, resampled to mono, and synchronized to in-game rounds.
 
 Sound Barrier 63227 by freesound_community — supplied excerpt 0:07–0:09, resampled to mono.
+
+Aircraft adapted from supplied GLBs, licensed CC BY 4.0
+https://creativecommons.org/licenses/by/4.0/
+Reoriented, rescaled, simplified, repacked and retextured for real-time rendering.
+J-10C (War Thunder) Line Of Contact by KojfDiscord (https://sketchfab.com/KojfDiscord)
+https://sketchfab.com/3d-models/j-10c-war-thunder-line-of-contact-44db8e9f933a428a938b61817cd7ba90
+Sukhoi Su-57 "Felon" by andertan (https://sketchfab.com/andertan)
+https://sketchfab.com/3d-models/sukhoi-su-57-felon-09d546b4355c4fa6882ca46e05069bee

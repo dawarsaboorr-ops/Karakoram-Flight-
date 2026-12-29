@@ -10,11 +10,11 @@ scene.add(plane);
 let loaded=false,plume;
 // Speed targets are nominal Mach limits. Handling and thrust are arcade tuning.
 const planes=[
- {id:'jf17',label:'JF-17 Thunder',role:'Quick roll',mach:1.6,roll:4.6,turn:.385,pull:.91,boost:42,size:1,jet:[0,-.065,6.65],tip:[4.57,-.21,3.54],gun:[3.14,.25,-1.4]},
- {id:'j10',label:'J-10C',role:'Tight turns',mach:1.8,roll:4.18,turn:.45,pull:1.04,boost:47,size:1.12,jet:[0,.05,7.28],tip:[4.79,-.49,4.38],gun:[2.55,-.33,-1.09]},
- {id:'su57',label:'Su-57 Felon',role:'Twin engines',mach:2,roll:3.6,turn:.404,pull:1.12,boost:54,size:1.46,jet:[1.31,-.02,8.1],tip:[6.99,-.1,5.08],gun:[3.68,.02,-1.15]}
+ {id:'jf17',label:'JF-17 Thunder',role:'Quick roll',mach:1.6,roll:4.6,turn:.385,pull:.91,boost:42,size:1,jet:[0,-.065,6.65],tip:[4.57,-.21,3.54],gun:[0,-.743,-7.76]},
+ {id:'j10',label:'J-10C',role:'Tight turns',mach:1.8,roll:4.18,turn:.45,pull:1.04,boost:47,size:1.12,jet:[0,.05,7.28],tip:[4.79,-.49,4.38],gun:[0,-.298,-8.22]},
+ {id:'su57',label:'Su-57 Felon',role:'Twin engines',mach:2,roll:3.6,turn:.404,pull:1.12,boost:54,size:1.46,jet:[1.31,-.02,8.1],tip:[6.99,-.1,5.08],gun:[0,-.67,-9.84]}
 ];
-let selected=0,craft=planes[0],pod,second,swapping=false;
+let selected=0,craft=planes[0],second,swapping=false;
 const hangar=new Map();
 async function loadPacked(spec,lite){
  const res=await fetch(spec.id+(lite?'-lite':'')+'.bin');
@@ -44,12 +44,32 @@ async function loadPacked(spec,lite){
  }
  await Promise.all(images);return group
 }
+// A shallow fairing follows the underside of the radome. Origin is the bore.
+function nosePort(group,spec,lite){
+ const tint=[0x89979e,0x99a7ae,0x81939e][planes.indexOf(spec)];
+ function shell(name,profile,color,flatten){
+  const curve=profile.map(([r,z])=>new T.Vector2(r,z));
+  const geometry=new T.LatheGeometry(curve,lite?10:24).rotateX(pi/2).scale(1,flatten,1);
+  const pos=geometry.attributes.position;
+  for(let i=0;i<pos.count;i++){
+   const z=pos.getZ(i);
+   pos.setY(i,pos.getY(i)+.19*z*z)
+  }
+  geometry.computeVertexNormals();
+  const mesh=new T.Mesh(geometry,new T.MeshPhongMaterial({color,side:T.DoubleSide,shininess:32,specular:0x303a42}));
+  mesh.name=name;mesh.position.set(...spec.gun);group.add(mesh)
+ }
+ shell('Nose fairing',[[.055,.015],[.084,.016],[.107,.067],[.139,.29],[.126,.54],[.064,.87],[0,1.1]],tint,.68);
+ shell('Cannon rim',[[.038,.055],[.038,.006],[.045,0],[.071,.003],[.08,.026],[.074,.081]],0x414e59,.88);
+ shell('Recessed bore',[[0,.037],[.043,.037],[.043,.087]],0x101923,.88);
+ return group
+}
 function airframe(id,lite=!!ren.soft){
  const key=id+':'+lite;
  if(!hangar.has(key)){
   const g=new T.Group();
   const promise=id===0?loadJet(g,lite).then(()=>g):loadPacked(planes[id],lite);
-  hangar.set(key,promise.catch(e=>{hangar.delete(key);throw e}))
+  hangar.set(key,promise.then(group=>nosePort(group,planes[id],lite)).catch(e=>{hangar.delete(key);throw e}))
  }
  return hangar.get(key)
 }
@@ -62,10 +82,9 @@ function fitAirframe(group){
  const span=10*craft.size;
  Object.assign(sun.shadow.camera,{left:-span,right:span,top:span,bottom:-span});
  sun.shadow.camera.updateProjectionMatrix();
- const [dx,dy,dz]=craft.jet,[gx,gy,gz]=craft.gun;
+ const [dx,dy,dz]=craft.jet;
  plume.position.set(dx,dy,dz);second.position.set(-dx,dy,dz);
- pod.position.set(gx,gy-.19,gz+2.26);
- plane.add(plume,pod);if(dx)plane.add(second)
+ plane.add(plume);if(dx)plane.add(second)
 }
 function badge(){
  planes.forEach((p,i)=>$(p.id).setAttribute('aria-pressed',String(selected===i)));
@@ -119,7 +138,7 @@ async function loadJet(model=plane,lite=ren.soft){
  });
  
 }
-let power=0,accel=0,burst=0,spin=0,turret,barrels,fireball;
+let power=0,accel=0,burst=0;
 function drive(dt){
  const pushing=keys.w&&!keys.s;
  power=clamp(power+dt*(pushing?.15:-1.45),0,1);
@@ -146,25 +165,9 @@ function installFX(){
  gl_FragColor=vec4(color,glow*(.6+.4*heat));}`
  }));
  plume.position.set(0,-.065,6.65);plane.add(plume);
- function tube(parent,r,len,z,color){
- const m=new T.Mesh(new T.CylinderGeometry(r,r,len,12).rotateX(pi/2),new T.MeshPhongMaterial({color,shininess:55}));
- m.position.z=z;parent.add(m);return m
- }
- second=plume.clone();pod=new T.Group();plane.add(pod);pod.position.set(3.14,.06,.86);
- tube(pod,.22,1.05,.15,0x475664);
- turret=new T.Group();pod.add(turret);turret.position.y=.19;
- tube(turret,.225,.64,-.23,0x243541);
- barrels=new T.Group();turret.add(barrels);
- for(let i=0;i<3;i++){
- let m=tube(barrels,.058,1.75,-1.35,0x475361);
- m.position.x=.095*cos(i*2*pi/3);m.position.y=.095*sin(i*2*pi/3)
- }
- tube(barrels,.17,.14,-1.91,0x222b36);
- fireball=new T.Mesh(new T.OctahedronGeometry(1),new T.MeshBasicMaterial({color:0xffd465,transparent:true,depthWrite:false,blending:T.AdditiveBlending}));
- fireball.position.z=-2.58;turret.add(fireball);
+ second=plume.clone();
 }
 function animateFX(){
- const firing=state==='fly'&&burst>0,beat=burst*9%1;
  $('thrust').hidden=state!=='fly';
  $('fill').style.width=(power*100)+'%';
  $('power').textContent=keys.s?'BRAKE':keys.w?(speed>=craft.mach*soundSpeed()-.1?'MAX SPEED':'THRUST '+Math.round(power*100)+'%'):speed>251?'COAST':'CRUISE';
@@ -173,10 +176,6 @@ function animateFX(){
  second.visible=plume.visible=power>0;
  plume.scale.z=(.95+4.35*power)*(1+.04*sin(elapsed*81));
  second.scale.copy(plume.scale);plume.material.uniforms.phase.value=elapsed;plume.material.uniforms.heat.value=power;
- barrels.rotation.z=spin;barrels.position.z=firing?.17*(1-beat):0;
- turret.rotation.y=0;
- fireball.visible=firing&&flare>.035;fireball.scale.set(.46,.46,1.12).multiplyScalar(1.08-beat);
-
 }
 const heights=new Uint16Array(2400*2400),clamp=(v,l,h)=>Math.max(l,Math.min(h,v)),tiles=new Map;
 let ground,atlas,texels;
@@ -455,7 +454,7 @@ function gun(dt){
   if(match?.active){match.heat=Math.min(1,match.heat+.074);if(match.heat>=1)match.jam=2.9}
   rounds.push({...gunRay(),age:0})
  }
- if(trigger||flare>0){burst+=dt;spin+=dt*22}else burst=0;
+ burst=trigger||flare>0?burst+dt:0;
  for(let i=rounds.length-1;i>=0;i--){
   const r=rounds[i];r.age+=dt;
   if(match?.seen&&!r.enemy&&performance.now()-match.time<1400){
@@ -494,16 +493,14 @@ function sight(){
   pen.fillStyle=g;pen.fillRect(p[0]-r,p[1]-r,2*r,2*r)
  }
  pen.save();pen.lineCap='round';
- const muzzle=screen(plane.localToWorld(new T.Vector3(...craft.gun)));
+ // Keep the HUD flash just beyond the nose in chase view.
+ const ray=gunRay();
+ const muzzle=screen(ray.pos.clone().addScaledVector(ray.dir,keys.c?.18:1.6));
  for(const r of rounds){
   const a=screen(r.pos),b=screen(r.pos.clone().addScaledVector(r.dir,-Math.min(46,r.age*r.velocity)));
   if(!a||!b)continue;
   const d=Math.hypot(b[0]-a[0],b[1]-a[1]),len=clamp(d,3,76);
   const tail=[a[0]+(b[0]-a[0])*len/(d||1),a[1]+(b[1]-a[1])*len/(d||1)];
-  if(!r.enemy&&muzzle&&r.age<.18){
-   pen.globalAlpha=.85*(1-r.age/.18);
-   line(muzzle,a,'#f87c2450',5);line(muzzle,a,'#ffdb79',1.65)
-  }
   const size=1/(1+r.age*2.3);
   pen.globalAlpha=clamp((2.25-r.age)*2.5,0,1);
   line(tail,a,'#c74c1790',4+size*6);line(tail,a,r.enemy?'#ff4d46':'#ffac32',2+size*3);line(tail,a,'#ffffdf',1+size*1.4);
@@ -513,7 +510,14 @@ function sight(){
  for(const s of sparks){const a=screen(s.pos);if(a){pen.globalAlpha=1-s.age/.35;glow(a,12+s.age*35)}}
  pen.globalAlpha=1;
 
- if(muzzle&&(flare>0||rounds.some(r=>!r.enemy&&r.age<.17))){glow(muzzle,10+flare*260)}
+ if(muzzle&&flare>.015){
+  const pulse=(flare-.015)/.061;
+  pen.globalAlpha=pulse;
+  glow(muzzle,5+10*pulse);
+  const jet=screen(ray.pos.clone().addScaledVector(ray.dir,keys.c?1.05:2.6));
+  if(jet)line(muzzle,jet,'#fff2c4',1.7*pulse);
+  pen.globalAlpha=1
+ }
  drawEnemy(screen,circle,line);
  if(keys.c||Math.abs(orbit)>.18||Math.abs(elevation)>.18){
   pen.fillStyle='white';pen.textAlign='center';pen.font='bold 12px Arial';pen.fillText('FREE LOOK',w/2,h*.28)
@@ -990,7 +994,7 @@ function crashView(dt){
  }
 }
 
-function reset(){sonicReady=true;sonicStart=-Infinity;for(const t of vapor)t.points.length=0;clearDamage();power=accel=burst=spin=0;x=1831*75;z=1525*92.5;y=5390;speed=250;heading=bank=pitch=elapsed=index=flash=0;centerView();$('msg').textContent=''}
+function reset(){sonicReady=true;sonicStart=-Infinity;for(const t of vapor)t.points.length=0;clearDamage();power=accel=burst=0;x=1831*75;z=1525*92.5;y=5390;speed=250;heading=bank=pitch=elapsed=index=flash=0;centerView();$('msg').textContent=''}
 reset();
 function ui(s){
  $('fleet').hidden=!['ready','crash','won'].includes(s);
@@ -1203,15 +1207,6 @@ function effects2D(){
   let a=point(dx*side,dy,dz),b=point(dx*side,dy,dz+.95+4.35*power+.1*sin(elapsed*81));
   for(let [w,c] of [[1.45,'#207aff55'],[.89,'#1e72ff'],[.43,'#60dbff'],[.16,'#e1ffff']])line(a,b,c,w*F/a[2])
  }}
- const beat=burst*9%1,firing=state==='fly'&&burst>0;
- const [gx,gy,gz]=craft.gun;
- const muzzle=point(gx,gy,gz+(firing?.18*(1-beat):0));
- line(point(gx,gy-.15,gz+2.8),point(gx,gy,gz+1.8),'#364652',.45*F/muzzle[2]);
- line(point(gx,gy,gz+1.8),muzzle,'#1f2938',.22*F/muzzle[2]);
- if(firing){
- if(beat<.52)oval(muzzle[0],muzzle[1],.47*F/muzzle[2],.47*F/muzzle[2],'#ffda74');
-
- }
  ctx.restore()
 }
 if(plane.visible)effects2D();
